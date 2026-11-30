@@ -38,6 +38,9 @@ read_globals = {
   -- Frames and constants
   "LibStub",                -- only to find Auctionator's tabs, when it is installed
   "UIParent", "UISpecialFrames", "Minimap", "GameTooltip", "ItemRefTooltip", "ITEM_QUALITY_COLORS", "NUM_BAG_SLOTS", "NUM_REAGENTBAG_SLOTS", "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "YES", "NO", "OKAY", "CANCEL",
+  -- The game's bags, which VendorMarks.lua marks while a merchant is open
+  "ContainerFrame_Update", "ContainerFrameCombinedBags", "NUM_CONTAINER_FRAMES",
+  "Baganator",              -- only to add the vendor mark to its bags, when it is installed
   -- Disenchantry's SavedVariables, imported at login (DisenchantLog.lua)
   "DisenchantryDB",
 }
