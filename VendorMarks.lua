@@ -91,16 +91,17 @@ local function ContainerFrames()
   return frames
 end
 
+-- Every frame, hidden ones too, so a bag closed before the merchant loses its marks
 local function MarkDefaultBags()
-  for _, frame in ipairs(ContainerFrames()) do
-    if frame:IsShown() then MarkFrame(frame) end
-  end
+  for _, frame in ipairs(ContainerFrames()) do MarkFrame(frame) end
 end
 
--- Bags opened or changed while the merchant is open mark themselves as they redraw
+-- Bags opened or changed while the merchant is open mark themselves as they show or redraw;
+-- Forever does not always redraw a bag as it opens
 local function HookDefaultBags()
   if type(ContainerFrame_Update) == "function" then hooksecurefunc("ContainerFrame_Update", MarkFrame) end
   for _, frame in ipairs(ContainerFrames()) do
+    frame:HookScript("OnShow", MarkFrame)
     if frame.UpdateItems then hooksecurefunc(frame, "UpdateItems", MarkFrame) end
   end
 end
