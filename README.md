@@ -18,6 +18,9 @@ A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
   items, as Auctionator does) or matches a bait price. "No reliable price" holds items your scans
   have never priced, and items with no vendor price whose auction house price nets nothing
   after the cut and deposit.
+- **Vendor marks**: while a merchant window is open, bag items the vendor pays most for (by
+  the Sell page's rule) get a gold border and a coin, in Baganator's bags or the game's own.
+  Items never priced and items with no vendor price stay unmarked. Nothing is sold for you.
 - **Item search**: an MW button on the minimap opens a window, anywhere in the world,
   to look up any item MarketWall has seen. See below.
 - **Tooltips**: what one unit nets through a vendor, the market and disenchanting, after
@@ -74,7 +77,8 @@ already knows, but a new file in `MarketWall.toc`, or a new `Bindings.xml`, load
 after quitting and restarting the game. The item search window added `PriceView.lua`,
 `Search.lua` and `Minimap.lua`, so restart the game once after updating to it. The
 crafting data added `Crafting.lua`, `Recipes/Tailoring.lua` and `Professions.lua`, so restart
-once more after updating to it.
+once more after updating to it. Vendor marks added `VendorMarks.lua`, so restart again after
+updating to them.
 
 ## Item search
 

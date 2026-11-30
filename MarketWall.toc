@@ -4,6 +4,7 @@
 ## Author: Mike
 ## Version: @project-version@
 ## SavedVariables: MarketWallDB
+## OptionalDeps: Baganator
 ## Category-enUS: Auctions
 ## X-Curse-Project-ID: 1815744
 
@@ -43,3 +44,4 @@ Minimap.lua
 SessionTracker.lua
 Tooltip.lua
 Trainer.lua
+VendorMarks.lua
