@@ -302,6 +302,7 @@ Mobs.pricesVersion = 0
 function Mobs.Invalidate()
   cache = {}
   Mobs.pricesVersion = Mobs.pricesVersion + 1
+  ns.VendorMarks.Refresh()   -- the same prices and settings decide which bag items are marked
 end
 
 -- Stats for every recorded mob, each with its npc ID

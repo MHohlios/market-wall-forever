@@ -109,9 +109,14 @@ end
 
 local merchantOpen = false
 
-local function Refresh()
+local function Redraw()
   valuesOf = merchantOpen and Outlet.Game() or nil
   if Baganator then Baganator.API.RequestItemButtonsRefresh() else MarkDefaultBags() end
+end
+
+-- Re-reads prices and settings for the marks while a merchant is open
+function VendorMarks.Refresh()
+  if merchantOpen then Redraw() end
 end
 
 if Baganator then AddBaganatorWidget() else HookDefaultBags() end
@@ -121,7 +126,7 @@ events:RegisterEvent("MERCHANT_SHOW")
 events:RegisterEvent("MERCHANT_CLOSED")
 events:RegisterEvent("BAG_UPDATE_DELAYED")   -- new items may have learned their vendor price
 events:SetScript("OnEvent", function(_, event)
-  if event == "BAG_UPDATE_DELAYED" and not merchantOpen then return end
-  merchantOpen = event ~= "MERCHANT_CLOSED"
-  Refresh()
+  if event == "BAG_UPDATE_DELAYED" then return VendorMarks.Refresh() end
+  merchantOpen = event == "MERCHANT_SHOW"
+  Redraw()
 end)

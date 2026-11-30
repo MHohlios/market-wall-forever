@@ -47,6 +47,21 @@ describe("VendorMarks", function()
     assert.is_false(ns.VendorMarks.Marked(false, values))
   end)
 
+  it("redraws Baganator's marks when prices or settings change at an open merchant", function()
+    local refreshes = 0
+    _G.Baganator = { API = { RegisterCornerWidget = function() end,
+      RequestItemButtonsRefresh = function() refreshes = refreshes + 1 end } }
+    finally(function() _G.Baganator = nil end)
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+
+    ns.Mobs.Invalidate()
+    assert.equal(0, refreshes)   -- no merchant, nothing to redraw
+    fire("MERCHANT_SHOW")
+    ns.Mobs.Invalidate()
+    assert.equal(2, refreshes)
+  end)
+
   it("opens and closes a merchant without Baganator or the game's bags", function()
     assert.is_nil(_G.Baganator)
     assert.has_no.errors(function()
