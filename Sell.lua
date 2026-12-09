@@ -204,7 +204,7 @@ local function Post(confirmed)
       return
     end
   end
-  if not item.location:IsValid() or C_Item.GetItemID(item.location) ~= ns.BaseID(item.id) then
+  if not item.location:IsValid() or ns.PriceKey(C_Item.GetItemLink(item.location)) ~= item.id then
     ns.Print("Your bags changed. Pick the item again.")
     ns.RefreshUI()
     return

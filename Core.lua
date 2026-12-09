@@ -396,7 +396,6 @@ function ns.BaseID(key)
   return tonumber(string.match(key, "^(%d+)"))
 end
 
--- A suffixed price key's random suffix
 local function SuffixOf(key)
   return tonumber(string.match(key, ":(%-?%d+)$"))
 end
@@ -414,7 +413,6 @@ function ns.SearchKey(key)
   return C_AuctionHouse.MakeItemKey(ns.BaseID(key), nil, SuffixOf(key))
 end
 
--- Shows a price key's item on a game tooltip
 function ns.SetTooltipItem(tooltip, key)
   if type(key) == "number" then tooltip:SetItemByID(key) else tooltip:SetHyperlink(ns.ItemArg(key)) end
 end
