@@ -430,7 +430,7 @@ local function CreateList(parent, rows)
     row:SetScript("OnEnter", function(self)
       if self.entry and self.entry.id and GameTooltip and GameTooltip.SetItemByID then
         GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT")
-        GameTooltip:SetItemByID(self.entry.id)
+        ns.SetTooltipItem(GameTooltip, self.entry.id)
         if self.entry.itemTip then GameTooltip:AddLine(self.entry.itemTip, 1, 0.69, 0.34, true) end
         GameTooltip:Show()
       elseif self.entry and self.entry.tip then

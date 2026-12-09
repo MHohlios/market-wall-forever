@@ -229,7 +229,7 @@ local function Included(setting, hasSkill)
 end
 
 local function ItemInfo(id, field)
-  return C_Item.GetItemInfo and select(field, C_Item.GetItemInfo(id))
+  return C_Item.GetItemInfo and select(field, C_Item.GetItemInfo(ns.BaseID(id)))
 end
 
 function Mobs.GameOptions()

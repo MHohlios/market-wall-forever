@@ -44,19 +44,21 @@ local selectedID
 -- Data
 -------------------------------------------------------------------------------
 
--- Sellable bag items, one entry per item ID: { id, location, count }
+-- Sellable bag items, one entry per price key, so each random suffix is its own item:
+-- { id = price key, location, count }
 local function BagItems()
-  local byID, items = {}, {}
+  local byKey, items = {}, {}
   for bag = 0, ns.LastBagIndex() do
     for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
       local info = C_Container.GetContainerItemInfo(bag, slot)
       if info and info.itemID then
         local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
         if C_AuctionHouse.IsSellItemValid(location, false) then
-          local item = byID[info.itemID]
+          local key = ns.PriceKey(info.hyperlink) or info.itemID
+          local item = byKey[key]
           if not item then
-            item = { id = info.itemID, location = location, count = 0 }
-            byID[info.itemID] = item
+            item = { id = key, location = location, count = 0 }
+            byKey[key] = item
             items[#items + 1] = item
           end
           item.count = item.count + (info.stackCount or 1)
@@ -72,7 +74,7 @@ local function IsCommodity(location)
 end
 
 local function Vendor(id)
-  return C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(id))
+  return C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(ns.BaseID(id)))
 end
 
 -- The game's deposit, which also teaches Outlet the rate it estimates deposits with elsewhere
@@ -80,7 +82,7 @@ local function Deposit(item, quantity)
   local duration = ns.Cfg("sellDuration")
   local deposit
   if IsCommodity(item.location) then
-    deposit = C_AuctionHouse.CalculateCommodityDeposit(item.id, duration, quantity)
+    deposit = C_AuctionHouse.CalculateCommodityDeposit(ns.BaseID(item.id), duration, quantity)
   else
     deposit = C_AuctionHouse.CalculateItemDeposit(item.location, duration, quantity)
   end
@@ -202,7 +204,7 @@ local function Post(confirmed)
       return
     end
   end
-  if not item.location:IsValid() or C_Item.GetItemID(item.location) ~= item.id then
+  if not item.location:IsValid() or C_Item.GetItemID(item.location) ~= ns.BaseID(item.id) then
     ns.Print("Your bags changed. Pick the item again.")
     ns.RefreshUI()
     return

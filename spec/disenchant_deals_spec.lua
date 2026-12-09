@@ -157,6 +157,7 @@ describe("a full scan's Disenchant list", function()
       GetReplicateItemInfo = function()   -- one auction of item 1001 at 300c
         return "item", nil, 1, nil, nil, nil, nil, nil, nil, 300, nil, nil, nil, nil, nil, nil, 1001
       end,
+      GetReplicateItemLink = function() return "item:1001::::::::10" end,
     }
     -- tickers run once the code that started them has stored them
     tickers = {}

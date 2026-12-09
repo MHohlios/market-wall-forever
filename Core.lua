@@ -203,7 +203,8 @@ function ns.Ago(t)
   return math.floor(s / 86400) .. "d ago"
 end
 
-function ns.Icon(id)
+function ns.Icon(key)
+  local id = ns.BaseID(key)
   if C_Item and C_Item.GetItemIconByID then
     local icon = C_Item.GetItemIconByID(id)
     if icon then return icon end
@@ -215,9 +216,9 @@ function ns.Icon(id)
   return 134400
 end
 
-function ns.ColorName(id)
-  local name = ns.Name(id)
-  local quality = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+function ns.ColorName(key)
+  local name = ns.Name(key)
+  local quality = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(ns.BaseID(key))
   local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
   if color and color.hex then return color.hex .. name .. "|r" end
   if color and color.r then
@@ -324,6 +325,7 @@ function ns.R()
   local key = ns.RealmKey()
   db.realms[key] = db.realms[key] or {}
   local r = db.realms[key]
+  -- item records below are keyed by price key (ns.PriceKey): the item ID, or "itemID:suffixID"
   r.names = r.names or {}   -- [itemID] = name
   r.watch = r.watch or {}   -- [itemID] = { buy=, sell=, added=, cur={t,w,m,q,under,cost} }
   r.days = r.days or {}     -- [itemID] = { [day] = { wall, lowWall, highWall, units, minPrice } }
@@ -344,17 +346,18 @@ function ns.Cfg(key)
   return v
 end
 
-function ns.Name(id)
+function ns.Name(key)
   local r = ns.R()
-  if r.names[id] then return r.names[id] end
+  if r.names[key] then return r.names[key] end
   local name
-  if C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) elseif GetItemInfo then name = GetItemInfo(id) end
+  local item = ns.ItemArg(key)
+  if C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(item) elseif GetItemInfo then name = GetItemInfo(item) end
   if name then
-    r.names[id] = name
+    r.names[key] = name
     return name
   end
-  if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
-  return "item:" .. id
+  if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(ns.BaseID(key)) end
+  return "item:" .. key
 end
 
 -- The item ID in an item link, nil for anything else
@@ -362,10 +365,71 @@ function ns.ItemID(link)
   return type(link) == "string" and tonumber(string.match(link, "item:(%d+)")) or nil
 end
 
--- Resolve user text to an item ID: link, number, or name known from scans
+-------------------------------------------------------------------------------
+-- Price keys. Random-suffix gear ("of the Bear", "of the Monkey") shares one item ID across
+-- its suffixes, so each suffix is priced under a key of its own, the string "itemID:suffixID".
+-- Every other item's key is its plain item ID, as all history saved before suffixes was.
+-- Game APIs take the item ID (ns.BaseID) or an item string (ns.ItemArg), never a key.
+-------------------------------------------------------------------------------
+
+local function KeyOf(id, suffix)
+  if suffix and suffix ~= 0 then return id .. ":" .. suffix end
+  return id
+end
+
+-- The price key of an item link or item string; the suffix is the 7th field after "item:".
+-- Nil for anything else.
+function ns.PriceKey(link)
+  local id = ns.ItemID(link)
+  if not id then return nil end
+  return KeyOf(id, tonumber(string.match(link, "item:%d+:[^:|]*:[^:|]*:[^:|]*:[^:|]*:[^:|]*:(%-?%d+)")))
+end
+
+-- The price key of an auction house item key ({ itemID, itemSuffix, ... })
+function ns.ItemKeyPriceKey(itemKey)
+  return KeyOf(itemKey.itemID, itemKey.itemSuffix)
+end
+
+-- The item ID a price key belongs to
+function ns.BaseID(key)
+  if type(key) == "number" then return key end
+  return tonumber(string.match(key, "^(%d+)"))
+end
+
+-- A suffixed price key's random suffix
+local function SuffixOf(key)
+  return tonumber(string.match(key, ":(%-?%d+)$"))
+end
+
+-- What to pass a game API that takes an item ID or link: the item ID, or an item string
+-- carrying the suffix, so the game names the item "... of the Bear"
+function ns.ItemArg(key)
+  if type(key) == "number" then return key end
+  return string.format("item:%d:0:0:0:0:0:%d", ns.BaseID(key), SuffixOf(key))
+end
+
+-- The auction house item key to search a price key's listings with
+function ns.SearchKey(key)
+  if type(key) == "number" then return C_AuctionHouse.MakeItemKey(key) end
+  return C_AuctionHouse.MakeItemKey(ns.BaseID(key), nil, SuffixOf(key))
+end
+
+-- Shows a price key's item on a game tooltip
+function ns.SetTooltipItem(tooltip, key)
+  if type(key) == "number" then tooltip:SetItemByID(key) else tooltip:SetHyperlink(ns.ItemArg(key)) end
+end
+
+-- Orders price keys by item ID, then suffix, for sorts that may hold both kinds of key
+function ns.KeyLess(a, b)
+  local x, y = ns.BaseID(a), ns.BaseID(b)
+  if x ~= y then return x < y end
+  return tostring(a) < tostring(b)
+end
+
+-- Resolve user text to a price key: link, number, or name known from scans
 function ns.ResolveItem(text)
   if not text or text == "" then return nil end
-  local id = ns.ItemID(text) or tonumber(text)
+  local id = ns.PriceKey(text) or tonumber(text)
   if id then return id end
   local want = string.lower(strtrim(text))
   local r = ns.R()

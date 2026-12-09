@@ -236,7 +236,15 @@ local function StackCount(tooltip, id)
   end
   if not (bag and slot) then return nil end
   local info = C_Container.GetContainerItemInfo(bag, slot)
-  return info and info.itemID == id and info.stackCount or nil
+  return info and info.itemID == ns.BaseID(id) and info.stackCount or nil
+end
+
+-- The price key of the item a tooltip shows, from its link so a random suffix counts; the
+-- tooltip data's item ID when the link is missing or names another item
+local function TooltipKey(tooltip, id)
+  local key = ns.PriceKey(select(2, tooltip:GetItem()))
+  if key and ns.BaseID(key) == id then return key end
+  return id
 end
 
 -- The MarketWall block: the heading, the outlet rows, and with Shift held the detail. Nothing for
@@ -316,7 +324,7 @@ function ns.InitTooltip()
   if not (TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType) then return end
   TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
     if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
-    pcall(AddLines, tooltip, data and data.id)
+    pcall(function() AddLines(tooltip, data and data.id and TooltipKey(tooltip, data.id)) end)
   end)
   TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip)
     if tooltip ~= GameTooltip then return end

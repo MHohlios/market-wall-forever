@@ -1,0 +1,231 @@
+local addon = require("spec.helpers.addon")
+
+-- Random-suffix gear shares one item ID across suffixes; each suffix is priced on its own
+local CLOAK = 15011
+local BEAR, MONKEY = "15011:-12", "15011:1027"
+local BEAR_LINK = "|cff1eff00|Hitem:15011::::::-12:1310740096:60:::::::::|h[Cutthroat's Cloak of the Bear]|h|r"
+local MONKEY_LINK = "|cff1eff00|Hitem:15011::::::1027:0:60:::::::::|h[Cutthroat's Cloak of the Monkey]|h|r"
+local PLAIN_LINK = "|cffffffff|Hitem:2589::::::::60:::::::::|h[Linen Cloth]|h|r"
+
+describe("price keys", function()
+  local ns = addon.Load()
+
+  it("is the plain item ID for an item without a random suffix", function()
+    assert.equal(2589, ns.PriceKey(PLAIN_LINK))
+    assert.equal(2589, ns.PriceKey("item:2589"))
+    assert.equal(2589, ns.PriceKey("item:2589:0:0:0:0:0:0:0"))
+  end)
+
+  it("adds the suffix, negative or positive, for random-suffix gear", function()
+    assert.equal(BEAR, ns.PriceKey(BEAR_LINK))
+    assert.equal(MONKEY, ns.PriceKey(MONKEY_LINK))
+  end)
+
+  it("reads the suffix from the 7th field only, not an enchant or a gem", function()
+    assert.equal(CLOAK, ns.PriceKey("item:15011:1888:0:0:0:0:0:0:60"))
+    assert.equal(CLOAK, ns.PriceKey("item:15011::5::::"))
+  end)
+
+  it("is nil for anything that is not an item", function()
+    assert.is_nil(ns.PriceKey(nil))
+    assert.is_nil(ns.PriceKey("Cutthroat's Cloak"))
+    assert.is_nil(ns.PriceKey("|Hspell:133|h[Fireball]|h"))
+  end)
+
+  it("gives game APIs the item ID, or an item string that reads back as the same key", function()
+    assert.equal(CLOAK, ns.BaseID(BEAR))
+    assert.equal(2589, ns.BaseID(2589))
+    assert.equal(2589, ns.ItemArg(2589))
+    assert.equal(BEAR, ns.PriceKey(ns.ItemArg(BEAR)))
+  end)
+
+  it("searches a suffix with its own item key", function()
+    _G.C_AuctionHouse = { MakeItemKey = function(id, level, suffix) return { id, level, suffix } end }
+    finally(function() _G.C_AuctionHouse = nil end)
+    assert.same({ CLOAK, nil, -12 }, ns.SearchKey(BEAR))
+    assert.same({ 2589 }, ns.SearchKey(2589))
+  end)
+
+  it("sorts item IDs and suffix keys together", function()
+    local keys = { MONKEY, 20000, BEAR, CLOAK, 2589 }
+    table.sort(keys, ns.KeyLess)
+    assert.same({ 2589, CLOAK, BEAR, MONKEY, 20000 }, keys)
+  end)
+end)
+
+describe("a full scan with random-suffix gear", function()
+  local ns, auctions
+
+  before_each(function()
+    local fire
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    -- { name, link, quantity, buyout, itemID }
+    auctions = {
+      { "Cutthroat's Cloak of the Bear", BEAR_LINK, 1, 5000, CLOAK },
+      { "Cutthroat's Cloak of the Bear", BEAR_LINK, 1, 5200, CLOAK },
+      { "Cutthroat's Cloak of the Monkey", MONKEY_LINK, 1, 900, CLOAK },
+      { "Linen Cloth", PLAIN_LINK, 20, 2000, 2589 },
+    }
+    _G.C_Item = { GetItemInfoInstant = function() return nil end }
+    _G.C_AuctionHouse = {
+      GetNumReplicateItems = function() return #auctions end,
+      GetReplicateItemInfo = function(i)
+        local a = auctions[i + 1]
+        return a[1], nil, a[3], nil, nil, nil, nil, nil, nil, a[4], nil, nil, nil, nil, nil, nil, a[5]
+      end,
+      GetReplicateItemLink = function(i) return auctions[i + 1][2] end,
+    }
+    local tickers = {}
+    _G.C_Timer = { NewTicker = function(_, fn)
+      local ticker = { Cancel = function(self) self.cancelled = true end }
+      tickers[#tickers + 1] = { ticker = ticker, fn = fn }
+      return ticker
+    end }
+    _G.GetTime = os.time
+    ns.fullScanRunning = true
+    ns.OnReplicateReady()
+    local i = 1
+    while tickers[i] do
+      while not tickers[i].ticker.cancelled do tickers[i].fn() end
+      i = i + 1
+    end
+  end)
+
+  after_each(function()
+    _G.C_Item, _G.C_AuctionHouse, _G.C_Timer, _G.GetTime = nil, nil, nil, nil
+  end)
+
+  it("records each suffix under its own key, apart from the other", function()
+    local r = ns.R()
+    assert.equal(5000, ns.LatestWall(BEAR))
+    assert.equal(900, ns.LatestWall(MONKEY))
+    assert.is_nil(r.days[CLOAK])
+    assert.equal("Cutthroat's Cloak of the Bear", r.names[BEAR])
+    assert.equal("Cutthroat's Cloak of the Monkey", r.names[MONKEY])
+  end)
+
+  it("keys an item without a suffix by its plain item ID, as before", function()
+    assert.equal(100, ns.LatestWall(2589))
+    assert.equal("Linen Cloth", ns.R().names[2589])
+    assert.is_nil(ns.R().days["2589"])
+  end)
+end)
+
+describe("a live search for one suffix", function()
+  local ns, fire, sent, rows
+
+  before_each(function()
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    ns.ahOpen = true
+    _G.GetTime = function() return 0 end
+    sent = nil
+    -- as if the server answers a suffix's search with every suffix of the item
+    rows = {
+      { auctionID = 1, buyoutAmount = 900, quantity = 1, itemLink = MONKEY_LINK },
+      { auctionID = 2, buyoutAmount = 5000, quantity = 2, itemLink = BEAR_LINK },
+      { auctionID = 3, buyoutAmount = 5100, quantity = 1, itemKey = { itemID = CLOAK, itemSuffix = -12 } },
+      { auctionID = 4, buyoutAmount = 700, quantity = 1, itemKey = { itemID = CLOAK, itemSuffix = 0 } },
+    }
+    _G.C_AuctionHouse = {
+      MakeItemKey = function(id, _, suffix) return { itemID = id, itemSuffix = suffix } end,
+      GetItemKeyInfo = function() return {} end,
+      IsThrottledMessageSystemReady = function() return true end,
+      SendSearchQuery = function(key) sent = key end,
+      HasSearchResults = function() return true end,
+      HasFullItemSearchResults = function() return true end,
+      GetItemSearchResultsQuantity = function() return #rows end,
+      GetNumItemSearchResults = function() return #rows end,
+      GetItemSearchResultInfo = function(_, i) return rows[i] end,
+    }
+    _G.C_Item = { GetItemMaxStackSizeByID = function() return 1 end }
+  end)
+
+  after_each(function()
+    _G.C_AuctionHouse, _G.C_Item, _G.GetTime = nil, nil, nil
+  end)
+
+  it("asks for that suffix and records only its rows", function()
+    ns.SearchNow(BEAR)
+    assert.same({ itemID = CLOAK, itemSuffix = -12 }, sent)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK, itemSuffix = -12 })
+    assert.same({ { p = 5000, q = 2 }, { p = 5100, q = 1 } }, ns.ladders[BEAR].ladder)
+    assert.is_nil(ns.R().days[CLOAK])
+    assert.is_nil(ns.R().days[MONKEY])
+  end)
+
+  it("records only suffix-free rows for a plain item ID", function()
+    ns.SearchNow(CLOAK)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK })
+    assert.same({ { p = 700, q = 1 } }, ns.ladders[CLOAK].ladder)
+  end)
+end)
+
+describe("held random-suffix gear", function()
+  local ns, fire
+
+  -- one day's wall for a key
+  local function Wall(key, wall)
+    ns.R().days[key] = { [ns.Today()] = { wall, wall, wall, 10, wall } }
+  end
+
+  before_each(function()
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    _G.C_Item = {}
+    Wall(CLOAK, 100)   -- the old history, every suffix mixed
+    Wall(BEAR, 5000)
+  end)
+
+  after_each(function()
+    _G.C_Item, _G.C_Container, _G.ItemLocation, _G.Enum, _G.C_AuctionHouse = nil, nil, nil, nil, nil
+    _G.TooltipDataProcessor, _G.GameTooltip, _G.IsShiftKeyDown = nil, nil, nil
+  end)
+
+  it("lists each suffix in the bags as its own Sell page item", function()
+    local links = { BEAR_LINK, MONKEY_LINK, BEAR_LINK }
+    _G.C_Container = {
+      GetContainerNumSlots = function(bag) return bag == 0 and #links or 0 end,
+      GetContainerItemInfo = function(_, slot) return { itemID = CLOAK, hyperlink = links[slot], stackCount = 1 } end,
+    }
+    _G.ItemLocation = { CreateFromBagAndSlot = function() return {} end }
+    _G.Enum = { ItemCommodityStatus = { Commodity = 1, Item = 2 } }
+    _G.C_AuctionHouse = {
+      IsSellItemValid = function() return true end,
+      GetItemCommodityStatus = function() return 2 end,
+      CalculateItemDeposit = function() return 0 end,
+    }
+    ns.BuildSellPage(CreateFrame("Frame"))
+    local grouped = {}
+    local Groups = ns.SellPricing.Groups
+    ns.SellPricing.Groups = function(items)
+      for _, item in ipairs(items) do grouped[item.id] = item.count end
+      return Groups(items)
+    end
+    ns.RefreshSell()
+    assert.same({ [BEAR] = 2, [MONKEY] = 1 }, grouped)
+    assert.equal(5000, ns.SellPricing.StartingPrice(BEAR).price)
+  end)
+
+  it("prices the tooltip at the hovered suffix's wall, not the mixed one", function()
+    local hook
+    _G.TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) if kind == 0 then hook = fn end end }
+    _G.Enum = { TooltipDataType = { Item = 0, Unit = 2 } }
+    _G.IsShiftKeyDown = function() return false end
+    local lines = {}
+    _G.GameTooltip = {
+      GetItem = function() return "Cutthroat's Cloak of the Bear", BEAR_LINK end,
+      GetOwner = function() end,
+      AddLine = function() end,
+      AddDoubleLine = function(_, left, right) lines[#lines + 1] = addon.Plain(left .. "|" .. right) end,
+    }
+    ns.InitTooltip()
+    hook(GameTooltip, { id = CLOAK })
+    local market
+    for _, line in ipairs(lines) do
+      if line:find("Market", 1, true) then market = line end
+    end
+    assert.matches("47s 50c", market, 1, true)   -- 5000 after the 5% cut
+  end)
+end)

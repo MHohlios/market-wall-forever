@@ -101,7 +101,7 @@ local STATS = {
     if f.week and f.week.trend then return "7-day trend", PV.TrendText(f.week.trend) end
   end,
   function(f)
-    local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(f.id))
+    local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(ns.BaseID(f.id)))
     if vendor and vendor > 0 then return "Vendor", ns.Money(vendor) end
   end,
   function(f)

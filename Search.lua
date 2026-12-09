@@ -27,7 +27,7 @@ local GREY, LABEL = ns.COLOR.GREY, ns.COLOR.LABEL
 -- Data
 -------------------------------------------------------------------------------
 
--- Item IDs whose known name contains the text, ignoring case: exact names first, then names
+-- Price keys whose known name contains the text, ignoring case: exact names first, then names
 -- that start with it, then the rest, each alphabetically. At most `limit` of them.
 function S.Match(names, text, limit)
   local want = string.lower(strtrim(text or ""))
@@ -44,7 +44,7 @@ function S.Match(names, text, limit)
   table.sort(found, function(a, b)
     if a.rank ~= b.rank then return a.rank < b.rank end
     if a.name ~= b.name then return a.name < b.name end
-    return a.id < b.id
+    return ns.KeyLess(a.id, b.id)
   end)
   local ids = {}
   for i = 1, math.min(limit, #found) do ids[i] = found[i].id end
@@ -257,7 +257,7 @@ local function Build()
   f.box:SetScript("OnTextChanged", RefreshSide)
   f.box:SetScript("OnEnterPressed", OnEnter)
   w.OnLinkInsert(f.box, function(link)
-    local id = tonumber(string.match(link, "item:(%d+)"))
+    local id = ns.PriceKey(link)
     if not id then return end
     f.box:SetText(ns.Name(id))
     f.box:ClearFocus()

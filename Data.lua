@@ -3,7 +3,7 @@ local _, ns = ...
 local W = ns.Wall
 local B = ns.Bait
 
-ns.ladders = {}   -- [itemID] = { ladder=, total=, t=, kind=, auctions= } session only
+ns.ladders = {}   -- [price key] = { ladder=, total=, t=, kind=, auctions= } session only
 ns.snipes = {}    -- the last full scan's candidates, before thresholds; session only
 ns.dips = {}
 ns.disenchants = {}
@@ -401,7 +401,7 @@ function ns.RepairDividedWalls()
       local commodity = ns.IsCommodity(id)
       if commodity == nil then
         waiting[id] = true
-        if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+        if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(ns.BaseID(id)) end
       elseif not commodity then
         for day, under in pairs(divided) do
           RepairDay(days[day], snaps, day, under)
@@ -418,7 +418,8 @@ end
 
 -- Stackable items trade as commodities: one price per unit, cheapest units sold first.
 -- Nil while the game has not loaded the item's info yet.
-function ns.IsCommodity(id)
+function ns.IsCommodity(key)
+  local id = ns.BaseID(key)
   local stack = C_Item and C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id)
   if not stack and GetItemInfo then stack = select(8, GetItemInfo(id)) end
   if not stack then return nil end
