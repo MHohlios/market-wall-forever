@@ -270,7 +270,10 @@ scanner:SetScript("OnEvent", function(_, event, arg1)
       CompleteItem(ReadCommodity(a.id), "commodity")
     end
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
-    if type(arg1) ~= "table" or arg1.itemID ~= ns.BaseID(a.id) then return end
+    if type(arg1) ~= "table" or arg1.itemID == nil then return end
+    -- the searched suffix, or none if the server drops it; never another suffix's result
+    local eventKey = ns.ItemKeyPriceKey(arg1)
+    if eventKey ~= a.id and eventKey ~= ns.BaseID(a.id) then return end
     local has = C_AuctionHouse.HasSearchResults(arg1)
     local full = C_AuctionHouse.HasFullItemSearchResults(arg1)
     local qty = C_AuctionHouse.GetItemSearchResultsQuantity(arg1) or 0
@@ -451,11 +454,54 @@ local function Finalize(maps, names, stamp)
   end)
 end
 
+local LINK_TRIES = 10   -- seconds a full scan waits for uncached gear's links
+
+-- Adds auction i to maps and names. False, adding nothing, for gear whose link is still
+-- loading: only the link tells its random suffix, so it never goes under the bare item ID.
+local function ReadAuction(i, maps, names)
+  local name, _, qty, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
+  if not (itemID and qty and qty > 0 and buyout and buyout > 0) then return true end
+  local link = C_AuctionHouse.GetReplicateItemLink(i)
+  if not link and ns.IsGear(itemID) then
+    if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+    return false
+  end
+  -- the name already reads "... of the Bear"
+  local key = ns.PriceKey(link) or itemID
+  local unit = math.ceil(buyout / qty)
+  local map = maps[key]
+  if not map then map = {} maps[key] = map end
+  map[unit] = (map[unit] or 0) + qty
+  if name and name ~= "" and not names[key] then names[key] = name end
+  return true
+end
+
+-- Reads the auctions left waiting for their links once a second, then calls done. Gear still
+-- without a link after LINK_TRIES is left out of the scan.
+local function ReadWaiting(waiting, maps, names, done)
+  if #waiting == 0 then return done() end
+  local tries = 0
+  local ticker
+  ticker = C_Timer.NewTicker(1, function()
+    if not ns.fullScanRunning then ticker:Cancel() return end
+    local still = {}
+    for _, i in ipairs(waiting) do
+      if not ReadAuction(i, maps, names) then still[#still + 1] = i end
+    end
+    waiting, tries = still, tries + 1
+    Status(string.format("Full scan: waiting for %d auctions' item data", #waiting), 0.6)
+    if #waiting == 0 or tries >= LINK_TRIES then
+      ticker:Cancel()
+      done()
+    end
+  end)
+end
+
 function ns.OnReplicateReady()
   scanner:UnregisterEvent("REPLICATE_ITEM_LIST_UPDATE")
   if not ns.fullScanRunning then return end
   local count = C_AuctionHouse.GetNumReplicateItems() or 0
-  local maps, names = {}, {}
+  local maps, names, waiting = {}, {}, {}
   local index = 0
   local STEP = 1000
   local stamp = time()
@@ -464,22 +510,13 @@ function ns.OnReplicateReady()
     if not ns.fullScanRunning then ticker:Cancel() return end
     local last = math.min(index + STEP, count)
     for i = index, last - 1 do
-      local name, _, qty, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
-      if itemID and qty and qty > 0 and buyout and buyout > 0 then
-        -- the link carries a random suffix; the name already reads "... of the Bear"
-        local key = ns.PriceKey(C_AuctionHouse.GetReplicateItemLink(i)) or itemID
-        local unit = math.ceil(buyout / qty)
-        local map = maps[key]
-        if not map then map = {} maps[key] = map end
-        map[unit] = (map[unit] or 0) + qty
-        if name and name ~= "" and not names[key] then names[key] = name end
-      end
+      if not ReadAuction(i, maps, names) then waiting[#waiting + 1] = i end
     end
     index = last
     Status(string.format("Full scan: reading %d of %d auctions", index, count), 0.1 + 0.5 * index / math.max(1, count))
     if index >= count then
       ticker:Cancel()
-      Finalize(maps, names, stamp)
+      ReadWaiting(waiting, maps, names, function() Finalize(maps, names, stamp) end)
     end
   end)
 end

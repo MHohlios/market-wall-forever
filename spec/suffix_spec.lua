@@ -54,7 +54,8 @@ describe("price keys", function()
 end)
 
 describe("a full scan with random-suffix gear", function()
-  local ns, auctions
+  local ARMOR = 4
+  local ns, auctions, cloakCached, loadsUntilCached
 
   before_each(function()
     local fire
@@ -67,22 +68,44 @@ describe("a full scan with random-suffix gear", function()
       { "Cutthroat's Cloak of the Monkey", MONKEY_LINK, 1, 900, CLOAK },
       { "Linen Cloth", PLAIN_LINK, 20, 2000, 2589 },
     }
-    _G.C_Item = { GetItemInfoInstant = function() return nil end }
+    cloakCached, loadsUntilCached = true, nil
+    _G.C_Item = {
+      GetItemInfoInstant = function(id) return id, "", "", "", 0, id == CLOAK and ARMOR or 7 end,
+      GetItemInfo = function() end,
+      -- the cloak's data arrives once the scan has asked for it loadsUntilCached times
+      RequestLoadItemDataByID = function()
+        if loadsUntilCached then
+          loadsUntilCached = loadsUntilCached - 1
+          cloakCached = loadsUntilCached <= 0
+        end
+      end,
+    }
     _G.C_AuctionHouse = {
       GetNumReplicateItems = function() return #auctions end,
       GetReplicateItemInfo = function(i)
         local a = auctions[i + 1]
         return a[1], nil, a[3], nil, nil, nil, nil, nil, nil, a[4], nil, nil, nil, nil, nil, nil, a[5]
       end,
-      GetReplicateItemLink = function(i) return auctions[i + 1][2] end,
+      GetReplicateItemLink = function(i)
+        local a = auctions[i + 1]
+        if a[5] ~= CLOAK or cloakCached then return a[2] end
+      end,
     }
+    _G.GetTime = os.time
+  end)
+
+  after_each(function()
+    _G.C_Item, _G.C_AuctionHouse, _G.C_Timer, _G.GetTime = nil, nil, nil, nil
+  end)
+
+  -- Runs a full scan to the end, every ticker at once
+  local function Scan()
     local tickers = {}
     _G.C_Timer = { NewTicker = function(_, fn)
       local ticker = { Cancel = function(self) self.cancelled = true end }
       tickers[#tickers + 1] = { ticker = ticker, fn = fn }
       return ticker
     end }
-    _G.GetTime = os.time
     ns.fullScanRunning = true
     ns.OnReplicateReady()
     local i = 1
@@ -90,13 +113,10 @@ describe("a full scan with random-suffix gear", function()
       while not tickers[i].ticker.cancelled do tickers[i].fn() end
       i = i + 1
     end
-  end)
-
-  after_each(function()
-    _G.C_Item, _G.C_AuctionHouse, _G.C_Timer, _G.GetTime = nil, nil, nil, nil
-  end)
+  end
 
   it("records each suffix under its own key, apart from the other", function()
+    Scan()
     local r = ns.R()
     assert.equal(5000, ns.LatestWall(BEAR))
     assert.equal(900, ns.LatestWall(MONKEY))
@@ -106,9 +126,26 @@ describe("a full scan with random-suffix gear", function()
   end)
 
   it("keys an item without a suffix by its plain item ID, as before", function()
+    Scan()
     assert.equal(100, ns.LatestWall(2589))
     assert.equal("Linen Cloth", ns.R().names[2589])
     assert.is_nil(ns.R().days["2589"])
+  end)
+
+  it("waits for uncached gear's links, then still keeps its suffixes apart", function()
+    cloakCached, loadsUntilCached = false, 3   -- the first pass asks once per cloak auction
+    Scan()
+    assert.equal(5000, ns.LatestWall(BEAR))
+    assert.equal(900, ns.LatestWall(MONKEY))
+    assert.is_nil(ns.R().days[CLOAK])
+  end)
+
+  it("leaves out gear whose link never loads, rather than mixing its suffixes", function()
+    cloakCached = false
+    Scan()
+    assert.is_nil(ns.R().days[CLOAK])
+    assert.is_nil(ns.R().days[BEAR])
+    assert.equal(100, ns.LatestWall(2589))
   end)
 end)
 
@@ -153,6 +190,20 @@ describe("a live search for one suffix", function()
     assert.same({ { p = 5000, q = 2 }, { p = 5100, q = 1 } }, ns.ladders[BEAR].ladder)
     assert.is_nil(ns.R().days[CLOAK])
     assert.is_nil(ns.R().days[MONKEY])
+  end)
+
+  it("waits through another suffix's result for its own", function()
+    ns.SearchNow(BEAR)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK, itemSuffix = 1027 })
+    assert.is_true(ns.scanState.running)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK, itemSuffix = -12 })
+    assert.same({ { p = 5000, q = 2 }, { p = 5100, q = 1 } }, ns.ladders[BEAR].ladder)
+  end)
+
+  it("takes a result whose item key lost the suffix, keeping only that suffix's rows", function()
+    ns.SearchNow(BEAR)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK, itemSuffix = 0 })
+    assert.same({ { p = 5000, q = 2 }, { p = 5100, q = 1 } }, ns.ladders[BEAR].ladder)
   end)
 
   it("records only suffix-free rows for a plain item ID", function()
