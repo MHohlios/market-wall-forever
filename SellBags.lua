@@ -19,7 +19,7 @@ ns.SellBags = SellBags
 local function ShowItemTip(self)
   if not (self.item and GameTooltip and GameTooltip.SetItemByID) then return end
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-  GameTooltip:SetItemByID(self.item.id)
+  ns.SetTooltipItem(GameTooltip, self.item.id)
   if self.item.values then
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(P.OutletLine(self.item.values), 1, 1, 1, true)
@@ -54,7 +54,7 @@ function SellBags.ItemSlot(parent, size)
     self.item = item
     self.icon:SetTexture(ns.Icon(item.id))
     self.count:SetText(item.count > 1 and tostring(item.count) or "")
-    local quality = C_Item.GetItemInfo and select(3, C_Item.GetItemInfo(item.id))
+    local quality = C_Item.GetItemInfo and select(3, C_Item.GetItemInfo(ns.BaseID(item.id)))
     local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
     self.border:SetShown(color ~= nil and quality > 1)
     if color then self.border:SetVertexColor(color.r, color.g, color.b) end

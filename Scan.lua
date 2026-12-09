@@ -59,7 +59,7 @@ local function NextItem()
   end
   state.active = {
     id = id,
-    key = C_AuctionHouse.MakeItemKey(id),
+    key = ns.SearchKey(id),
     phase = "send",
     tries = 0,
     more = 0,
@@ -103,12 +103,15 @@ end
 -- price, and quantity counts the units. A row of 39 bags at 61s reads buyoutAmount 61s,
 -- quantity 39, and a bid of buyoutAmount on its auctionID buys one bag. (A full scan's buyout
 -- is the whole auction's.) auctions: { id, price } per row, cheapest first.
-local function ReadItems(key)
+-- Only rows of priceKey count: whether the server keeps a search to the suffix it was sent with
+-- is unknown, so each row's own link, else its item key, says which suffix it is.
+local function ReadItems(key, priceKey)
   local map, auctions = {}, {}
   local n = C_AuctionHouse.GetNumItemSearchResults(key) or 0
   for i = 1, n do
     local info = C_AuctionHouse.GetItemSearchResultInfo(key, i)
-    if info and info.buyoutAmount and info.buyoutAmount > 0 then
+    local rowKey = info and (ns.PriceKey(info.itemLink) or ns.ItemKeyPriceKey(info.itemKey or key))
+    if rowKey == priceKey and info.buyoutAmount and info.buyoutAmount > 0 then
       local qty = math.max(info.quantity or 1, 1)
       map[info.buyoutAmount] = (map[info.buyoutAmount] or 0) + qty
       auctions[#auctions + 1] = { id = info.auctionID, price = info.buyoutAmount }
@@ -130,23 +133,31 @@ local function Retry()
   end
 end
 
--- Scanned gear whose item data was still loading when the full scan ended: { [itemID] = price }
+-- Scanned gear whose item data was still loading when the full scan ended: { [price key] = price }
 local loadingGear = {}
 
--- Prices one item from loadingGear now its data has arrived, and slots any deal into the
--- Disenchant list by profit. The Market tab redraws on the same event.
-local function AddLoadedGear(id)
-  local price = loadingGear[id]
-  if not price then return end
-  loadingGear[id] = nil
-  if not next(loadingGear) then scanner:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
-  local deal = ns.FindDisenchantDeals({ [id] = price }, ns.Cfg("ahCut"), ns.Mobs.GamePrices().deposit)[1]
-  if not deal then return end
+-- Slots a deal into the Disenchant list by profit
+local function InsertDeal(deal)
   local at = #ns.disenchants + 1
   for i, d in ipairs(ns.disenchants) do
     if deal.profit > d.profit then at = i break end
   end
   table.insert(ns.disenchants, at, deal)
+end
+
+-- Prices every suffix of item id in loadingGear now its data has arrived, and slots any deal
+-- into the Disenchant list. The Market tab redraws on the same event.
+local function AddLoadedGear(id)
+  local loaded = {}
+  for key, price in pairs(loadingGear) do
+    if ns.BaseID(key) == id then loaded[key] = price end
+  end
+  if not next(loaded) then return end
+  for key in pairs(loaded) do loadingGear[key] = nil end
+  if not next(loadingGear) then scanner:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
+  for _, deal in ipairs(ns.FindDisenchantDeals(loaded, ns.Cfg("ahCut"), ns.Mobs.GamePrices().deposit)) do
+    InsertDeal(deal)
+  end
 end
 
 -- The last full scan's gear buyouts, kept to reprice its deals when the deposits change
@@ -194,7 +205,9 @@ local function DebugRows(event, id, itemKey)
   else
     for i = 1, math.min(DEBUG_ROWS, C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0) do
       local info = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i) or {}
-      rows[i] = string.format("buyoutAmount=%s quantity=%s", tostring(info.buyoutAmount), tostring(info.quantity))
+      -- the row's suffix and price key show whether the server keeps a search to one suffix
+      rows[i] = string.format("buyoutAmount=%s quantity=%s itemSuffix=%s key=%s", tostring(info.buyoutAmount),
+        tostring(info.quantity), tostring(info.itemKey and info.itemKey.itemSuffix), tostring(ns.PriceKey(info.itemLink)))
     end
   end
   return rows
@@ -208,9 +221,10 @@ local function DebugResult(event, arg1)
   debugger:UnregisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED")
   debugger:UnregisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
   local a = state.active
-  ns.Print(string.format("Debug search %d: %s, kind %s, active search %s (%s)", id, event,
-    type(arg1) == "table" and "item" or "commodity",
-    a and tostring(a.id) or "none", a and a.phase or "-"))
+  local item = type(arg1) == "table"
+  ns.Print(string.format("Debug search %d: %s, kind %s, active search %s (%s)%s", id, event,
+    item and "item" or "commodity", a and tostring(a.id) or "none", a and a.phase or "-",
+    item and ", suffix " .. tostring(arg1.itemSuffix) or ""))
   for i, row in ipairs(DebugRows(event, id, arg1)) do print(string.format("  row %d: %s", i, row)) end
 end
 
@@ -256,7 +270,10 @@ scanner:SetScript("OnEvent", function(_, event, arg1)
       CompleteItem(ReadCommodity(a.id), "commodity")
     end
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
-    if type(arg1) ~= "table" or arg1.itemID ~= a.id then return end
+    if type(arg1) ~= "table" or arg1.itemID == nil then return end
+    -- the searched suffix, or none if the server drops it; never another suffix's result
+    local eventKey = ns.ItemKeyPriceKey(arg1)
+    if eventKey ~= a.id and eventKey ~= ns.BaseID(a.id) then return end
     local has = C_AuctionHouse.HasSearchResults(arg1)
     local full = C_AuctionHouse.HasFullItemSearchResults(arg1)
     local qty = C_AuctionHouse.GetItemSearchResultsQuantity(arg1) or 0
@@ -267,7 +284,7 @@ scanner:SetScript("OnEvent", function(_, event, arg1)
       a.deadline = GetTime() + SEARCH_TIMEOUT
       C_AuctionHouse.RequestMoreItemSearchResults(arg1)
     else
-      local map, auctions = ReadItems(arg1)
+      local map, auctions = ReadItems(arg1, a.id)
       CompleteItem(map, "item", auctions)
     end
   end
@@ -322,7 +339,7 @@ function ns.StartWatchScan(ids, onDone, once)
     for i = 1, #ids do queue[i] = ids[i] end
   else
     for id in pairs(ns.R().watch) do queue[#queue + 1] = id end
-    table.sort(queue)
+    table.sort(queue, ns.KeyLess)
   end
   if #queue == 0 then
     ns.Print("Your watchlist is empty. Add an item first.")
@@ -348,7 +365,7 @@ end
 function ns.SearchNow(id, onDone)
   if not ns.CanTrade() then return false end
   if not C_AuctionHouse.IsThrottledMessageSystemReady() then return false end
-  if not C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(id)) then return false end
+  if not C_AuctionHouse.GetItemKeyInfo(ns.SearchKey(id)) then return false end
   ns.StartWatchScan({ id }, onDone, true)
   Step()
   return true
@@ -376,7 +393,7 @@ function ns.FullScanCooldown()
   return left
 end
 
--- Turn accumulated { [itemID] = { [unitPrice] = units } } into records, snipes, dips and disenchant deals
+-- Turn accumulated { [price key] = { [unitPrice] = units } } into records, snipes, dips and disenchant deals
 local function Finalize(maps, names, stamp)
   local r = ns.R()
   local ids = {}
@@ -437,11 +454,54 @@ local function Finalize(maps, names, stamp)
   end)
 end
 
+local LINK_TRIES = 10   -- seconds a full scan waits for uncached gear's links
+
+-- Adds auction i to maps and names. False, adding nothing, for gear whose link is still
+-- loading: only the link tells its random suffix, so it never goes under the bare item ID.
+local function ReadAuction(i, maps, names)
+  local name, _, qty, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
+  if not (itemID and qty and qty > 0 and buyout and buyout > 0) then return true end
+  local link = C_AuctionHouse.GetReplicateItemLink(i)
+  if not link and ns.IsGear(itemID) then
+    if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+    return false
+  end
+  -- the name already reads "... of the Bear"
+  local key = ns.PriceKey(link) or itemID
+  local unit = math.ceil(buyout / qty)
+  local map = maps[key]
+  if not map then map = {} maps[key] = map end
+  map[unit] = (map[unit] or 0) + qty
+  if name and name ~= "" and not names[key] then names[key] = name end
+  return true
+end
+
+-- Reads the auctions left waiting for their links once a second, then calls done. Gear still
+-- without a link after LINK_TRIES is left out of the scan.
+local function ReadWaiting(waiting, maps, names, done)
+  if #waiting == 0 then return done() end
+  local tries = 0
+  local ticker
+  ticker = C_Timer.NewTicker(1, function()
+    if not ns.fullScanRunning then ticker:Cancel() return end
+    local still = {}
+    for _, i in ipairs(waiting) do
+      if not ReadAuction(i, maps, names) then still[#still + 1] = i end
+    end
+    waiting, tries = still, tries + 1
+    Status(string.format("Full scan: waiting for %d auctions' item data", #waiting), 0.6)
+    if #waiting == 0 or tries >= LINK_TRIES then
+      ticker:Cancel()
+      done()
+    end
+  end)
+end
+
 function ns.OnReplicateReady()
   scanner:UnregisterEvent("REPLICATE_ITEM_LIST_UPDATE")
   if not ns.fullScanRunning then return end
   local count = C_AuctionHouse.GetNumReplicateItems() or 0
-  local maps, names = {}, {}
+  local maps, names, waiting = {}, {}, {}
   local index = 0
   local STEP = 1000
   local stamp = time()
@@ -450,20 +510,13 @@ function ns.OnReplicateReady()
     if not ns.fullScanRunning then ticker:Cancel() return end
     local last = math.min(index + STEP, count)
     for i = index, last - 1 do
-      local name, _, qty, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
-      if itemID and qty and qty > 0 and buyout and buyout > 0 then
-        local unit = math.ceil(buyout / qty)
-        local map = maps[itemID]
-        if not map then map = {} maps[itemID] = map end
-        map[unit] = (map[unit] or 0) + qty
-        if name and name ~= "" and not names[itemID] then names[itemID] = name end
-      end
+      if not ReadAuction(i, maps, names) then waiting[#waiting + 1] = i end
     end
     index = last
     Status(string.format("Full scan: reading %d of %d auctions", index, count), 0.1 + 0.5 * index / math.max(1, count))
     if index >= count then
       ticker:Cancel()
-      Finalize(maps, names, stamp)
+      ReadWaiting(waiting, maps, names, function() Finalize(maps, names, stamp) end)
     end
   end)
 end

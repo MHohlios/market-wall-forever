@@ -119,6 +119,6 @@ end
 
 -- The deposit for one unit of an item away from the auction house: 0 without a vendor price
 function ns.EstimateDeposit(id, duration)
-  local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(id)) or 0
+  local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(ns.BaseID(id))) or 0
   return vendor * Outlet.DepositRate(duration)
 end

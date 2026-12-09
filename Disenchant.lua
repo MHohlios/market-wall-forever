@@ -212,8 +212,10 @@ end
 -- The outcomes, with any Salvager bonus in their quantities, where they came from:
 -- "Classic table", "Forever estimate", either with " + your 34 disenchants", or "Your 34
 -- disenchants" for an item with no prior, and how many of your own disenchants count (0 when
--- none). Your own results are for the item, under the current Salvager setting.
-local function Outcomes(id)
+-- none). Your own results are for the item, under the current Salvager setting. A random suffix
+-- changes none of this, so a price key counts as its item ID.
+local function Outcomes(key)
+  local id = ns.BaseID(key)
   if NO_DISENCHANT[id] or not C_Item.GetItemInfo then return nil end
   local _, _, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(id)
   if not (quality and level and classID) then return nil end
@@ -272,8 +274,8 @@ function ns.DisenchantSkill(level)
 end
 
 -- Gear check that needs no server round trip, for filtering a whole scan cheaply
-function ns.IsGear(id)
-  local classID = select(6, C_Item.GetItemInfoInstant(id))
+function ns.IsGear(key)
+  local classID = select(6, C_Item.GetItemInfoInstant(ns.BaseID(key)))
   return classID == WEAPON or classID == ARMOR
 end
 
@@ -281,7 +283,7 @@ end
 -- the cut and the deposits on reselling the materials (Outlet.Net, as the tooltip shows it),
 -- beats the price. Nil otherwise, and true as well while the item's data is still loading.
 local function Deal(id, price, cut, depositOf)
-  local _, _, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(id)
+  local _, _, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(ns.BaseID(id))
   if not quality then return nil, true end
   if not (quality >= UNCOMMON and (classID == WEAPON or classID == ARMOR)) then return nil end
   local value, odds, deposits = ns.DisenchantValue(id, depositOf)
@@ -294,7 +296,7 @@ local function Deal(id, price, cut, depositOf)
     odds = odds, skill = ns.DisenchantSkill(level) }
 end
 
--- prices: { [itemID] = cheapest buyout }; depositOf(materialID): the one-unit deposit to list a
+-- prices: { [price key] = cheapest buyout }; depositOf(materialID): the one-unit deposit to list a
 -- material. Returns the deals, most profit first, before the thresholds (ns.PassesDisenchant),
 -- and the prices of items whose data is still loading, to try again once it arrives.
 function ns.FindDisenchantDeals(prices, cut, depositOf)

@@ -39,7 +39,7 @@ end
 
 local function AddBaganatorWidget()
   Baganator.API.RegisterCornerWidget("MarketWall: vendor pays most", "marketwall_vendor",
-    function(_, details) return IsMarked(details.itemID) end,
+    function(_, details) return IsMarked(ns.PriceKey(details.itemLink) or details.itemID) end,
     function(button)
       local mark = CreateFrame("Frame", nil, button)
       mark:SetSize(COIN_SIZE, COIN_SIZE)
@@ -54,16 +54,16 @@ end
 
 local marks = setmetatable({}, { __mode = "k" })   -- [item button] = { coin, border }
 
-local function SlotItemID(button)
+local function SlotPriceKey(button)
   local bag = button.GetBagID and button:GetBagID() or button:GetParent():GetID()
   local info = C_Container.GetContainerItemInfo(bag, button:GetID())
-  return info and ns.Readable(info.itemID)
+  return info and (ns.PriceKey(ns.Readable(info.hyperlink)) or ns.Readable(info.itemID))
 end
 
 local function MarkButton(button)
   local mark = marks[button]
   if not (valuesOf or mark) then return end
-  local marked = IsMarked(SlotItemID(button))
+  local marked = IsMarked(SlotPriceKey(button))
   if marked and not mark then
     mark = { AddMark(button, button) }
     mark[1]:SetPoint("TOPLEFT", 1, -1)

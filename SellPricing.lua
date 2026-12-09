@@ -209,7 +209,7 @@ function P.Groups(items)
     local group = byOutlet[outlet]
     table.sort(group.items, function(a, b)
       if a.value ~= b.value then return a.value > b.value end
-      return a.id < b.id
+      return ns.KeyLess(a.id, b.id)
     end)
     if i <= ALWAYS_SHOWN or #group.items > 0 then groups[#groups + 1] = group end
   end
