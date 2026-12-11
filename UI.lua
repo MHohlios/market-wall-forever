@@ -1498,12 +1498,14 @@ function ui.Show(view)
   ui.view = view
   if not ui.frame then return end
   local isItem, isSettings, isSell, isBait, isCrafting = (view == "item"), (view == "settings"), (view == "sell"), (view == "bait"), (view == "crafting")
-  local isList = not isItem and not isSettings and not isSell and not isBait and not isCrafting
+  local isShopping = view == "shopping"
+  local isList = not isItem and not isSettings and not isSell and not isBait and not isCrafting and not isShopping
   ui.item:SetShown(isItem)
   ui.settings:SetShown(isSettings)
   ui.sell:SetShown(isSell)
   ui.bait:SetShown(isBait)
   ui.crafting:SetShown(isCrafting)
+  ui.shopping:SetShown(isShopping)
   ui.list:SetShown(isList)
   for name, row in pairs(ui.tune) do row:SetShown(name == view) end
   ui.list:ClearAllPoints()
@@ -1619,6 +1621,8 @@ function ns.RefreshUI()
     ns.RefreshBait()
   elseif view == "crafting" then
     ui.crafting:Refresh()
+  elseif view == "shopping" then
+    ui.shopping:Refresh()
   elseif view == "watch" then
     RefreshWatch()
   elseif view == "snipes" then
@@ -1727,7 +1731,7 @@ local function Build()
   ui.nav = MakeTabRow(f, PORTRAIT_CLEAR, TAB_BOTTOM, {
     { key = "watch", label = "Watchlist" }, { key = "snipes", label = "Snipes" }, { key = "dips", label = "Dips" },
     { key = "disenchant", label = "Disenchant" }, { key = "bait", label = "Bait Detect" }, { key = "sell", label = "Sell" },
-    { key = "crafting", label = "Crafting" }, { key = "settings", label = "Settings" },
+    { key = "shopping", label = "Shopping" }, { key = "crafting", label = "Crafting" }, { key = "settings", label = "Settings" },
   }, ui.Show)
 
   ui.fullButton = MakeButton(f, "Full scan", 116)
@@ -1826,6 +1830,8 @@ local function Build()
   -- clicking a pattern opens its item page, which loads its live listings; buying stays a press
   ui.crafting = ns.CraftingView.Build(f, { top = -CONTENT_TOP, onPattern = ui.ShowItem })
   ui.crafting:Hide()
+  ui.shopping = ns.ShoppingView.Build(f)
+  ui.shopping:Hide()
 
   -- item names and icons arrive late; redraw at most twice a second while that happens.
   -- The same tick keeps the status line and the cooldown on the Full scan button current.

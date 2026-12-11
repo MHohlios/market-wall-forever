@@ -149,8 +149,9 @@ function ns.StartCommodityPurchase(id, qty, maxTotal, onQuote, onEnd)
   return pending
 end
 
--- Buy every unit priced under limit. Needs listings scanned within the last two minutes.
-function ns.BuyUnder(id, limit)
+-- Buy every unit priced under limit, or the maxUnits cheapest of them when given. An item that
+-- is not a commodity buys one auction per call. Needs listings scanned within the last two minutes.
+function ns.BuyUnder(id, limit, maxUnits)
   local blocked = ns.TradeBlocked()
   if blocked then ns.Print(blocked) return end
   if pending then ns.Print("A purchase is already waiting for confirmation.") return end
@@ -163,7 +164,7 @@ function ns.BuyUnder(id, limit)
   if not limit then ns.Print("Set a buy price first.") return end
 
   if held.kind == "commodity" then
-    local units, cost = W.UnitsUnder(held.ladder, limit)
+    local units, cost = W.UnitsUnder(held.ladder, limit, maxUnits)
     if units == 0 then ns.Print("Nothing is listed under " .. ns.Money(limit) .. ".") return end
     if GetMoney() < cost then
       ns.Print("Not enough gold: that costs " .. ns.Money(cost) .. ".")

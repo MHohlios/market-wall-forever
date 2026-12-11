@@ -1,0 +1,177 @@
+local addon = require("spec.helpers.addon")
+
+local function Held(map, kind, age)
+  local ladder = {}
+  for _, level in ipairs(map) do ladder[#ladder + 1] = { p = level[1], q = level[2] } end
+  return { ladder = ladder, total = 0, t = os.time() - (age or 0), kind = kind or "commodity" }
+end
+
+describe("a shopping list item's plan", function()
+  local ns = {}
+  assert(loadfile("Wall.lua"))("MarketWall", ns)
+  assert(loadfile("Shopping.lua"))("MarketWall", ns)
+  local S = ns.Shopping
+
+  it("buys nothing for a stocked item, even with units under max", function()
+    local plan = S.Plan(10, 12, 125, Held({ { 102, 40 } }))
+    assert.same({ 0, "stocked", 0, 102 }, { plan.toBuy, plan.status, plan.cost, plan.cheapest })
+  end)
+
+  it("costs the shortfall at the cheapest levels, counting units listed at exactly max", function()
+    local plan = S.Plan(20, 6, 15, Held({ { 12, 10 }, { 15, 10 }, { 16, 50 } }))
+    assert.same({ 14, 14, 10 * 12 + 4 * 15 }, { plan.toBuy, plan.units, plan.cost })
+  end)
+
+  it("buys only the units under max when too few are listed under it", function()
+    local plan = S.Plan(20, 4, 40, Held({ { 38, 9 }, { 41, 50 } }))
+    assert.same({ 16, 9, 9 * 38, "buyable" }, { plan.toBuy, plan.units, plan.cost, plan.status })
+  end)
+
+  it("marks an item a search found nothing for as not on the auction house, with or without a max", function()
+    assert.equal("notlisted", S.Plan(10, 3, nil, Held({}, "none")).status)
+    assert.equal("notlisted", S.Plan(10, 3, 500, Held({}, "none")).status)
+  end)
+
+  it("skips a short item with no max", function()
+    local plan = S.Plan(5, 0, nil, Held({ { 10, 5 } }))
+    assert.same({ "setmax", 0, false }, { plan.status, plan.cost, S.Buyable(plan) })
+  end)
+
+  it("starts max 25% over the wall, rounded up, unless one is set", function()
+    assert.equal(1251, S.MaxEach({}, 1000.5))
+    assert.equal(900, S.MaxEach({ max = 900 }, 1000))
+    assert.is_nil(S.MaxEach({}, nil))
+  end)
+
+  it("totals only the items with something to buy within max", function()
+    local plans = { S.Plan(20, 6, 15, Held({ { 12, 14 } })), S.Plan(5, 5, 15, Held({ { 1, 9 } })),
+      S.Plan(5, 0, 15, Held({ { 20, 9 } })), S.Plan(5, 0, 15, Held({}, "none")) }
+    assert.same({ 1, 14 * 12 }, { S.Total(plans) })
+  end)
+end)
+
+describe("the Shopping tab", function()
+  local ns, fire, started, have
+
+  before_each(function()
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    ns.ahOpen = true
+    started, have = {}, {}
+    _G.GetMoney = function() return 10 ^ 9 end
+    _G.GetTime = function() return 0 end
+    _G.C_Timer = { After = function() end }
+    _G.C_Item = { GetItemCount = function(id) return have[id] or 0 end }
+    _G.C_AuctionHouse = {
+      MakeItemKey = function(id) return { itemID = id } end,
+      StartCommoditiesPurchase = function(id, qty) started[#started + 1] = { id, qty } end,
+      ConfirmCommoditiesPurchase = function() end,
+    }
+  end)
+  after_each(function()
+    _G.GetMoney, _G.GetTime, _G.C_Timer, _G.C_Item, _G.C_AuctionHouse = nil, nil, nil, nil, nil
+  end)
+
+  local function Want(key, want, max, added)
+    ns.R().shopping[key] = { want = want, max = max, added = added }
+  end
+
+  local function Status(key)
+    for _, plan in ipairs(ns.Shopping.Plans()) do
+      if plan.key == key then return addon.Plain(ns.ShoppingView.StatusText(plan)) end
+    end
+  end
+
+  it("labels each item as the mockup does", function()
+    Want(1, 20, 15, 1)
+    ns.ladders[1] = Held({ { 12, 40 } })
+    Want(2, 10, nil, 2)
+    ns.ladders[2] = Held({}, "none")
+    Want(3, 10, 125, 3)
+    have[3] = 10
+    Want(4, 20, 40, 4)
+    ns.ladders[4] = Held({ { 38, 9 }, { 41, 50 } })
+    Want(5, 2, 45, 5)
+    ns.ladders[5] = Held({ { 42, 5 } })
+    Want(6, 3, nil, 6)
+    assert.same({ "Next", "Not on the AH", "Stocked", "Only 9 under max", "", "Set a max" },
+      { Status(1), Status(2), Status(3), Status(4), Status(5), Status(6) })
+  end)
+
+  it("shows the total within max and the next purchase under the list", function()
+    local page = ns.ShoppingView.Build(CreateFrame("Frame"))
+    local function Keep(region) function region:SetText(text) self.text = text end end
+    Keep(page.buy)
+    Keep(page.footer)
+    Want(1, 20, 15, 1)
+    have[1] = 6
+    ns.ladders[1] = Held({ { 12, 40 } })
+    Want(2, 4, 100, 2)
+    ns.ladders[2] = Held({ { 90, 1 } })
+    page:Refresh()
+    assert.equal("Buy next: 14 × item:1", page.buy.text)
+    assert.equal("To buy: 2 items, about 2s 58c at the cheapest prices within your max", addon.Plain(page.footer.text))
+  end)
+
+  it("buys only the shortfall, and only units at or under max", function()
+    Want(1, 20, 15, 1)
+    have[1] = 6
+    ns.ladders[1] = Held({ { 12, 10 }, { 15, 10 }, { 16, 50 } })
+    ns.Shopping.BuyNext()
+    assert.same({ { 1, 14 } }, started)
+    -- the game's quote over what those units cost cancels; nothing is bought
+    fire("COMMODITY_PRICE_UPDATED", 13, 10 * 12 + 4 * 15 + 1)
+    assert.is_false(ns.HasPendingPurchase())
+  end)
+
+  it("buys the few units under max when not enough are listed under it", function()
+    Want(1, 20, 40, 1)
+    have[1] = 4
+    ns.ladders[1] = Held({ { 38, 9 }, { 41, 50 } })
+    ns.Shopping.BuyNext()
+    assert.same({ { 1, 9 } }, started)
+  end)
+
+  it("moves to the next item once a purchase succeeds, though the units wait in the mailbox", function()
+    Want(1, 20, 15, 1)
+    ns.ladders[1] = Held({ { 12, 40 } })
+    Want(2, 5, 30, 2)
+    ns.ladders[2] = Held({ { 25, 40 } })
+    ns.Shopping.BuyNext()
+    fire("COMMODITY_PRICE_UPDATED", 12, 20 * 12)
+    fire("COMMODITY_PURCHASE_SUCCEEDED")
+    ns.Shopping.BuyNext()
+    assert.same({ { 1, 20 }, { 2, 5 } }, started)
+  end)
+
+  it("skips items not on the auction house and items without a max", function()
+    Want(1, 10, 500, 1)
+    ns.ladders[1] = Held({}, "none")
+    Want(2, 10, nil, 2)
+    ns.ladders[2] = Held({ { 5, 40 } })
+    Want(3, 2, 50, 3)
+    ns.ladders[3] = Held({ { 45, 9 } })
+    ns.Shopping.BuyNext()
+    assert.same({ { 3, 2 } }, started)
+  end)
+
+  it("buys one auction of gear at or under max, and none over it", function()
+    Want(7, 2, 150, 1)
+    ns.ladders[7] = Held({ { 150, 3 } }, "item")
+    ns.ladders[7].auctions = { { id = 70, price = 150 } }
+    ns.Shopping.BuyNext()
+    assert.is_true(ns.HasPendingPurchase())
+    ns.CancelPurchase()
+    ns.Shopping.SetMax(7, 149)
+    ns.Shopping.BuyNext()
+    assert.is_false(ns.HasPendingPurchase())
+  end)
+
+  it("searches stale listings again instead of buying from them", function()
+    Want(1, 20, 15, 1)
+    ns.ladders[1] = Held({ { 12, 40 } }, "commodity", 121)
+    ns.Shopping.BuyNext()
+    assert.same({}, started)
+    assert.is_true(ns.scanState.running)
+  end)
+end)
