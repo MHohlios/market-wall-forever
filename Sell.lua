@@ -3,7 +3,8 @@
 -- the right what the auction house pays against a vendor.
 -- Left: any warnings, then your bags as an icon grid, grouped by the best outlet for each item
 -- (SellBags.lua).
--- Right: the item's price history, or the auctions listed right now, under two top tabs.
+-- Right: a short price history chart with its stats on one line, and under it the five cheapest
+-- price levels listed right now.
 -- Prices and words come from SellPricing.lua.
 local _, ns = ...
 local P, PV, Outlet = ns.SellPricing, ns.PriceView, ns.Outlet
@@ -26,8 +27,11 @@ local STATUS_Y = -76                -- the status line, under Price each: up to 
 local BREAKDOWN_Y, BREAKDOWN_WIDTH = -104, WIDTH - 58 - 8
 local WARNINGS_GAP = 4
 local RIGHT_WIDTH = WIDTH - RIGHT_X
-local TAB_LINE = 28                 -- the right panel's tabs stand on a line this far below its top
-local LIST_ROWS = 11
+-- The right panel, top to bottom: the Price history title, the chart's view, the Lowest listings
+-- title, the listings and a hint under them
+local TITLE_HEIGHT, LISTINGS_TITLE_HEIGHT, HINT_HEIGHT = 14, 20, 12
+local CHART_HEIGHT, VIEW_HEIGHT = 110, 136   -- the view holds the chart, then its stats line
+local LIST_ROWS = 5
 
 local AUCTION_COLUMNS = {
   { "Price each", 130, nil, "Each price level listed right now, cheapest first. Click a row to set Price each to it." },
@@ -262,11 +266,11 @@ local function RefreshAuctions(id)
   local price = ReadPrice()
   local wall = PV.LiveWall(id)
   local bait = ns.R().bait[id]
-  local running, marked = 0, false
+  local running, yours = 0, nil
   for _, tier in ipairs(held and held.ladder or {}) do
     running = running + tier.q
-    local here = not marked and price and tier.p >= price
-    if here then marked = true end
+    local here = not yours and price and tier.p >= price
+    if here then yours = #rows + 1 end
     local note = P.AuctionNote(tier, wall, bait, price)
     rows[#rows + 1] = {
       price = tier.p,
@@ -274,6 +278,15 @@ local function RefreshAuctions(id)
       cells = { ns.Money(tier.p), tostring(tier.q), GREY .. running .. "|r", note },
       cellTips = note ~= "" and { [4] = NOTE_TIP } or nil,
     }
+  end
+  local more = #rows - LIST_ROWS
+  -- where your price would sit stays in view, as the last row, when it is past the cheapest levels
+  if yours and yours > LIST_ROWS then rows[LIST_ROWS] = rows[yours] end
+  for i = #rows, LIST_ROWS + 1, -1 do rows[i] = nil end
+  if more > 0 then
+    page.rowHint:SetText(string.format("+ %d more price level%s  ·  click a row to price at it", more, more == 1 and "" or "s"))
+  else
+    page.rowHint:SetText(#rows > 0 and "Click a row to price at it." or "")
   end
   local empty
   if ns.scanState.running then
@@ -304,12 +317,13 @@ local function RefreshSelected(item)
   page.strip:SetShown(item ~= nil)
   page.info:SetShown(item ~= nil)
   page.pick:SetShown(item == nil)
-  page.view:SetShown(item ~= nil and page.tab == "history")
+  page.view:SetShown(item ~= nil)
   if not item then
     page.view.id = nil   -- the item left the bags: drop its chart and stats with the listings
     ShowWarnings({})
     page.auctions:SetData({}, "Pick an item from your bags.")
     page.listingsAge:SetText("")
+    page.rowHint:SetText("")
     return
   end
   local id = item.id
@@ -341,7 +355,7 @@ function ns.RefreshSell()
     item.values = valuesOf(item.id, Deposit(item, 1))
   end
   page.grid:SetGroups(P.Groups(items), selectedID)
-  page.refresh:SetEnabled(ns.CanTrade())
+  page.refresh:SetEnabled(ns.CanTrade() and current ~= nil)
   if not current then selectedID = nil end
   RefreshSelected(current)
 end
@@ -475,7 +489,7 @@ local function BuildPostControls(w, s)
 end
 
 -- Right of the strip: the answer, what the auction house pays against a vendor, with one line
--- of how it adds up; and the refresh button
+-- of how it adds up
 local function BuildAnswer(w, s)
   local a = CreateFrame("Frame", nil, s)
   a:SetPoint("TOPLEFT", ANSWER_X, 0)
@@ -502,21 +516,6 @@ local function BuildAnswer(w, s)
     w.ShowTip(self, "Deposit", "Counted here as a cost, the worst case. The game refunds the deposit when the auction sells, and keeps it if the auction expires or you cancel it.")
   end)
   depositTip:SetScript("OnLeave", w.HideTip)
-
-  local refresh = w.MakeButton(s, "", 26)
-  page.refresh = refresh
-  refresh:SetPoint("TOPRIGHT", -4, -2)
-  local icon = refresh:CreateTexture(nil, "OVERLAY")
-  icon:SetTexture("Interface\\Buttons\\UI-RefreshButton")
-  icon:SetSize(14, 14)
-  icon:SetPoint("CENTER")
-  refresh:SetScript("OnClick", function()
-    if selectedID then LoadListings(selectedID, true) end
-  end)
-  refresh:SetScript("OnEnter", function(self)
-    w.ShowTip(self, "Refresh listings", "Loads the auctions listed for this item right now, so the lowest listing and the wall are live.")
-  end)
-  refresh:SetScript("OnLeave", w.HideTip)
 end
 
 local function BuildStrip(w)
@@ -552,47 +551,55 @@ local function BuildWarnings(w)
   page.warning:SetSpacing(2)
 end
 
--- The right panel's top tabs: Price history and Current listings
-local function ShowTab(name)
-  page.tab = name
-  local listings = name == "listings"
-  page.auctions:SetShown(listings)
-  page.listingsAge:SetShown(listings)
-  page.rowHint:SetShown(listings)
-  page.view:SetShown(not listings and page.item ~= nil)
-  for key, tab in pairs(page.tabs) do ns.widgets.SelectTab(tab, key == name) end
-end
-
 local function BuildListings(w)
   local r = Panel(page, RIGHT_X, BODY_TOP, RIGHT_WIDTH, BODY_HEIGHT)
   page.listings = r
-  page.tabs = w.MakeTabRow(r, 8, TAB_LINE, {
-    { key = "history", label = "Price history" },
-    { key = "listings", label = "Current listings" },
-  }, ShowTab)
-  -- beside the tabs: how fresh the listings are, or the history's range switch
-  local function BesideTabs(region) region:SetPoint("RIGHT", r, "TOPRIGHT", -8, -TAB_LINE / 2 - 2) end
 
+  Label(r, "Price history", 8, -4)
+  local function BesideTitle(switch) switch:SetPoint("RIGHT", r, "TOPRIGHT", -8, -TITLE_HEIGHT / 2 - 2) end
+  page.view = PV.CreateView(r, {
+    width = RIGHT_WIDTH - 12, chartHeight = CHART_HEIGHT, ranges = true, placeRanges = BesideTitle, statsLine = true,
+  })
+  page.view:SetPoint("TOPLEFT", 4, -TITLE_HEIGHT)
+
+  local top = -TITLE_HEIGHT - VIEW_HEIGHT
+  local rule = r:CreateTexture(nil, "BORDER")
+  rule:SetColorTexture(1, 1, 1, 0.1)
+  rule:SetHeight(1)
+  rule:SetPoint("TOPLEFT", 0, top)
+  rule:SetPoint("RIGHT")
+  Label(r, "Lowest listings", 8, top - 6)
+  local refresh = w.MakeButton(r, "", 26)
+  page.refresh = refresh
+  refresh:SetHeight(20)
+  refresh:SetPoint("TOPRIGHT", -4, top)
+  local icon = refresh:CreateTexture(nil, "OVERLAY")
+  icon:SetTexture("Interface\\Buttons\\UI-RefreshButton")
+  icon:SetSize(14, 14)
+  icon:SetPoint("CENTER")
+  refresh:SetScript("OnClick", function()
+    if selectedID then LoadListings(selectedID, true) end
+  end)
+  refresh:SetScript("OnEnter", function(self)
+    w.ShowTip(self, "Refresh listings", "Loads the auctions listed for this item right now, so the lowest listing and the wall are live.")
+  end)
+  refresh:SetScript("OnLeave", w.HideTip)
   page.listingsAge = w.MakeText(r, "GameFontHighlightSmall", "RIGHT")
-  BesideTabs(page.listingsAge)
+  page.listingsAge:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
 
-  local top = -TAB_LINE - 2
+  top = top - LISTINGS_TITLE_HEIGHT
   page.auctions = w.CreateList(r, LIST_ROWS)
   page.auctions:SetPoint("TOPLEFT", 0, top)
   page.auctions:SetSize(RIGHT_WIDTH, w.ListHeight(LIST_ROWS))
   page.auctions:SetColumns(AUCTION_COLUMNS)
   page.auctions.empty:SetWidth(RIGHT_WIDTH - 20)
-  page.auctions.empty:SetPoint("TOP", 0, -60)
   page.auctions.onClick = function(entry)
     ChoosePrice(entry.price)
     ns.RefreshUI()
   end
   page.rowHint = w.MakeText(r, "GameFontDisableSmall")
   page.rowHint:SetPoint("TOPLEFT", 8, top - 2 - w.ListHeight(LIST_ROWS))
-  page.rowHint:SetText("Click a row to price at that level. Highlighted: where your price would sit.")
-
-  page.view = PV.CreateView(r, { width = RIGHT_WIDTH - 12, height = BODY_HEIGHT + top - 4, ranges = true, placeRanges = BesideTabs })
-  page.view:SetPoint("TOPLEFT", 4, top)
+  page.rowHint:SetSize(RIGHT_WIDTH - 16, HINT_HEIGHT - 2)
 end
 
 function ns.BuildSellPage(parent)
@@ -607,7 +614,6 @@ function ns.BuildSellPage(parent)
   page.bags = bags
   page.grid = ns.SellBags.Grid(bags, LEFT_WIDTH, Select)
   BuildListings(w)
-  ShowTab("history")
 
   -- bags change after posting, selling or looting; the main frame redraws when dirty
   page:RegisterEvent("BAG_UPDATE_DELAYED")

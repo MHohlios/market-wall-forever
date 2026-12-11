@@ -85,21 +85,27 @@ end
 local function Plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
 
 -- The large stats in order: each returns its label and its value, nil when it has no value
+local function Now(f)
+  if f.live then return "Now", ns.Money(f.live) end
+  if f.last then return DaysAgo(f.lastDay), ns.Money(f.last) end
+end
+
+local function Median(f)
+  if f.stats.n > 0 then return "Median", ns.Money(f.stats.median) end
+end
+
+local function WeekTrend(f)
+  if f.week and f.week.trend then return "7-day trend", PV.TrendText(f.week.trend) end
+end
+
 local STATS = {
-  function(f)
-    if f.live then return "Now", ns.Money(f.live) end
-    if f.last then return DaysAgo(f.lastDay), ns.Money(f.last) end
-  end,
+  Now,
   -- compact, so a gold range fits
   function(f)
     if f.stats.n > 0 then return "Normal range", ns.MoneyShort(f.stats.p25) .. " – " .. ns.MoneyShort(f.stats.p75) end
   end,
-  function(f)
-    if f.stats.n > 0 then return "Median", ns.Money(f.stats.median) end
-  end,
-  function(f)
-    if f.week and f.week.trend then return "7-day trend", PV.TrendText(f.week.trend) end
-  end,
+  Median,
+  WeekTrend,
   function(f)
     local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(ns.BaseID(f.id)))
     if vendor and vendor > 0 then return "Vendor", ns.Money(vendor) end
@@ -114,10 +120,14 @@ local STATS = {
   end,
 }
 
--- The large stats that have a value: { label, value }, in a fixed order
-function PV.Stats(facts)
+-- The one-line stats: the chart's band already draws the normal range
+local LINE_STATS = { Now, Median, WeekTrend }
+
+-- The stats that have a value: { label, value }, in a fixed order; all the large stats, or the
+-- ones in `which`
+function PV.Stats(facts, which)
   local out = {}
-  for _, stat in ipairs(STATS) do
+  for _, stat in ipairs(which or STATS) do
     local label, value = stat(facts)
     if label then out[#out + 1] = { label = label, value = value } end
   end
@@ -141,6 +151,7 @@ end
 local GUTTER = 66                   -- the chart's price labels, left of it
 local AXIS_HEIGHT = 22              -- the chart's date labels, under it
 local FLAG_HEIGHT, STAT_HEIGHT, STAT_GAP, LINE_HEIGHT = 16, 34, 18, 16
+local LINE_GAP = 4                  -- between the chart and a stats line, with no date labels
 
 -- Lays the stats out left to right in container, starting a new row when one would pass width.
 -- cells grows to hold them; the unused ones hide. Returns the number of rows.
@@ -170,9 +181,23 @@ local function PlaceStats(container, cells, stats, width)
   return #stats > 0 and row + 1 or 0
 end
 
+-- Sets line to the stats as "Label value" side by side, as many as fit in width
+local function LineStats(line, stats, width)
+  local text = ""
+  for _, stat in ipairs(stats) do
+    local longer = (text == "" and "" or text .. "    ") .. LABEL .. stat.label .. "|r " .. stat.value
+    line:SetText(longer)
+    if line:GetStringWidth() > width then break end
+    text = longer
+  end
+  line:SetText(text)
+end
+
 -- layout: width; chartHeight for a fixed chart, the view's height then following the stats, or
 -- height for a fixed view whose chart takes what the stats leave; ranges (true adds the range
--- switch); placeRanges(switch), to anchor the switch outside the view rather than over the chart
+-- switch); placeRanges(switch), to anchor the switch outside the view rather than over the chart;
+-- statsLine (true, for tight space: the stats on one line, as many as fit, in place of the rows
+-- and range line, with no date labels or low-data flag, so the chart keeps its height)
 function PV.CreateView(parent, layout)
   local w = ns.widgets
   local view = CreateFrame("Frame", nil, parent)
@@ -211,6 +236,15 @@ function PV.CreateView(parent, layout)
   view.rangeLine = w.MakeText(view, "GameFontHighlightSmall")
   view.rangeLine:SetWidth(statsWidth)
   view.rangeLine:SetWordWrap(false)
+  local axisHeight = AXIS_HEIGHT
+  if layout.statsLine then
+    view.chart.xFirst:Hide()
+    view.chart.xLast:Hide()
+    axisHeight = LINE_GAP
+    -- no width of its own, so its string width measures the whole line
+    view.statsLine = w.MakeText(view, "GameFontHighlightSmall")
+    view.statsLine:SetPoint("TOPLEFT", view.rangeLine)
+  end
 
   function view:SetItem(id, buy, sell)
     self.id, self.buy, self.sell = id, buy, sell
@@ -219,10 +253,10 @@ function PV.CreateView(parent, layout)
 
   -- Stack the chart, the low-data flag, the stats rows and the range line from the top
   local function Arrange(self, flagShown, rows)
-    local below = AXIS_HEIGHT + (flagShown and FLAG_HEIGHT or 0) + rows * STAT_HEIGHT + LINE_HEIGHT
+    local below = axisHeight + (flagShown and FLAG_HEIGHT or 0) + rows * STAT_HEIGHT + LINE_HEIGHT
     local chartHeight = layout.chartHeight or (layout.height + chartTop - below)
     self.chart:SetHeight(chartHeight)
-    local y = chartTop - chartHeight - AXIS_HEIGHT
+    local y = chartTop - chartHeight - axisHeight
     self.flag:ClearAllPoints()
     self.flag:SetPoint("TOPLEFT", 0, y)
     if flagShown then y = y - FLAG_HEIGHT end
@@ -233,16 +267,21 @@ function PV.CreateView(parent, layout)
     self.rangeLine:SetPoint("TOPLEFT", GUTTER, y)
     if not layout.height then self:SetHeight(-y + LINE_HEIGHT) end
   end
-  Arrange(view, false, 1)
+  Arrange(view, false, layout.statsLine and 0 or 1)
 
   function view:Redraw()
     if not self.id then return end
     -- the range switch reaches back past the snapshots into the daily and weekly history
     local facts = PV.Facts(self.id, time(), layout.ranges and self.range)
-    local flag = ns.LowDataText(ns.DaysOfData(self.id))
-    self.flag:SetText(flag and WARN .. flag .. "|r" or "")
-    self.rangeLine:SetText(PV.RangeLine(facts) or "")
-    Arrange(self, flag ~= nil, PlaceStats(self.stats, self.cells, PV.Stats(facts), statsWidth))
+    if layout.statsLine then
+      LineStats(self.statsLine, PV.Stats(facts, LINE_STATS), statsWidth)
+      Arrange(self, false, 0)
+    else
+      local flag = ns.LowDataText(ns.DaysOfData(self.id))
+      self.flag:SetText(flag and WARN .. flag .. "|r" or "")
+      self.rangeLine:SetText(PV.RangeLine(facts) or "")
+      Arrange(self, flag ~= nil, PlaceStats(self.stats, self.cells, PV.Stats(facts), statsWidth))
+    end
     self.chart:Draw(facts.chart or PV.InRange(facts.series, self.range.days, facts.now), self.buy, self.sell, facts.stats)
   end
 
