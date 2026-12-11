@@ -61,26 +61,34 @@ local function Count(key, withBank)
 end
 
 -- Purchases wait in the mailbox, so after one the bags and bank should reach this count:
--- [price key] = units. Kept until they do, for this game session only.
-local expected = {}
+-- [price key] = units. Kept until they do, for this game session only. seen holds the real
+-- count last read while waiting, so units sold or used meanwhile come off the expected count.
+local expected, seen = {}, {}
 
 -- Have: the bags and bank, or the count expected once bought units arrive, whichever is more
 local function Have(key)
   local count = Count(key, true)
-  if expected[key] and count < expected[key] then return expected[key] end
-  expected[key] = nil
+  if expected[key] and count < seen[key] then expected[key] = expected[key] - (seen[key] - count) end
+  if expected[key] and count < expected[key] then
+    seen[key] = count
+    return expected[key]
+  end
+  expected[key], seen[key] = nil, nil
   return count
 end
 
--- Bags or bank changed: forget each expected count the real one has reached, so units used
--- after the mail arrives count as gone even while the tab is closed
+-- Bags or bank changed: lower each expected count by the units sold or used while waiting, and
+-- forget each the real one has reached, so units used after the mail arrives count as gone even
+-- while the tab is closed
 function Shopping.BagsChanged()
   for key in pairs(expected) do Have(key) end
 end
 
 -- Every purchase through MarketWall (ns.AddPosition); only listed items are tracked
 function Shopping.Bought(key, qty)
-  if ns.R().shopping[key] then expected[key] = Have(key) + qty end
+  if ns.R().shopping[key] then
+    expected[key], seen[key] = Have(key) + qty, Count(key, true)
+  end
 end
 
 -- Units to sell beyond a keep rule: the bag units over Keep, where Keep counts have (bags and

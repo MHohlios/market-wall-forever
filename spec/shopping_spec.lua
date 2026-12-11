@@ -410,6 +410,30 @@ describe("keep rules", function()
     assert.equal(5, ns.Shopping.Sellable(1))
   end)
 
+  it("never offers kept units once extras sold before the mail arrived", function()
+    bags[1] = 10
+    ns.Shopping.SetRule(1, 10, true)
+    ns.Shopping.Bought(1, 10)
+    bags[1] = 0          -- the 10 extras sold while the purchase waits in the mail
+    ns.Shopping.BagsChanged()
+    bags[1] = 10         -- the mail is collected
+    ns.Shopping.BagsChanged()
+    assert.equal(0, ns.Shopping.Sellable(1))
+  end)
+
+  it("offers only the extras when Keep is lowered and some sold before the mail arrived", function()
+    bags[1] = 5
+    ns.Shopping.SetRule(1, 20, true)
+    ns.Shopping.Bought(1, 15)
+    ns.Shopping.SetRule(1, 10, true)
+    assert.equal(5, ns.Shopping.Sellable(1))
+    bags[1] = 0          -- those 5 sold
+    ns.Shopping.BagsChanged()
+    bags[1] = 15         -- the 15 bought arrive
+    ns.Shopping.BagsChanged()
+    assert.equal(5, ns.Shopping.Sellable(1))
+  end)
+
   it("reads Keep as a whole number or All", function()
     assert.same({ 12, "all", "all" }, { ns.Shopping.ParseKeep(" 12.7 "), ns.Shopping.ParseKeep("All"), ns.Shopping.ParseKeep("ALL") })
     assert.is_nil(ns.Shopping.ParseKeep("-1"))
