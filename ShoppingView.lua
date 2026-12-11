@@ -95,10 +95,14 @@ local function SyncEdits()
     local plan = entry and entry.plan
     row.want:SetShown(plan ~= nil)
     row.max:SetShown(plan ~= nil and plan.status ~= "notlisted")
-    if plan then
-      row.want.key, row.max.key = plan.key, plan.key
-      if not row.want:HasFocus() then row.want:SetText(tostring(plan.want)) end
-      if not row.max:HasFocus() then row.max:SetText(plan.max and ns.MoneyText(plan.max) or "") end
+    -- a box being typed in keeps its item, so scrolling never moves the edit to another item
+    if plan and not row.want:HasFocus() then
+      row.want.key = plan.key
+      row.want:SetText(tostring(plan.want))
+    end
+    if plan and not row.max:HasFocus() then
+      row.max.key = plan.key
+      row.max:SetText(plan.max and ns.MoneyText(plan.max) or "")
     end
   end
 end

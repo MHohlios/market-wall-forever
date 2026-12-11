@@ -96,13 +96,16 @@ function Shopping.Remove(key)
   ns.R().shopping[key] = nil
 end
 
+-- An edit to an item removed while it was being typed changes nothing
 function Shopping.SetWant(key, want)
-  ns.R().shopping[key].want = want
+  local entry = ns.R().shopping[key]
+  if entry then entry.want = want end
 end
 
 -- max: copper, or nil to go back to 25% over the wall
 function Shopping.SetMax(key, max)
-  ns.R().shopping[key].max = max
+  local entry = ns.R().shopping[key]
+  if entry then entry.max = max end
 end
 
 -- Buys the next item's shortfall at or under its max, with BuyUnder's checks and confirm

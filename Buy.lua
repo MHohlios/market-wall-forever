@@ -110,7 +110,8 @@ buyer:SetScript("OnEvent", function(_, event, unitPrice, totalPrice)
       pending.onQuote(unitPrice, totalPrice)
       return
     end
-    if not totalPrice or totalPrice > pending.maxTotal then
+    local overLimit = pending.unitLimit and unitPrice and unitPrice >= pending.unitLimit
+    if not totalPrice or totalPrice > pending.maxTotal or overLimit then
       EndUnbought("The price moved before the purchase. Nothing was bought.")
       return
     end
@@ -170,7 +171,8 @@ function ns.BuyUnder(id, limit, maxUnits)
       ns.Print("Not enough gold: that costs " .. ns.Money(cost) .. ".")
       return
     end
-    ns.StartCommodityPurchase(id, units, cost)
+    local purchase = ns.StartCommodityPurchase(id, units, cost)
+    if purchase then purchase.unitLimit = limit end   -- the quote's unit price must stay under limit too
   elseif held.kind == "item" then
     local auction = held.auctions and held.auctions[1]
     if not auction or auction.price >= limit then

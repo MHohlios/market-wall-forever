@@ -124,6 +124,46 @@ describe("the Shopping tab", function()
     assert.is_false(ns.HasPendingPurchase())
   end)
 
+  it("cancels when the game quotes a unit price over max, even within the total", function()
+    Want(1, 2, 10, 1)
+    ns.ladders[1] = Held({ { 10, 2 } })
+    ns.Shopping.BuyNext()
+    fire("COMMODITY_PRICE_UPDATED", 11, 20)
+    assert.is_false(ns.HasPendingPurchase())
+  end)
+
+  it("saves a Want typed before the list scrolls to the item it was typed for", function()
+    local create = _G.CreateFrame
+    _G.CreateFrame = function(...)
+      local frame = create(...)
+      frame.HookScript = frame.SetScript
+      return frame
+    end
+    local page = ns.ShoppingView.Build(CreateFrame("Frame"))
+    local box = page.list.rows[1].want
+    function box:HasFocus() return self.focus end
+    function box:SetText(text) self.text = text end
+    function box:GetText() return self.text end
+    box.focus, box.cancelled = false, false   -- the stub frame answers any unset field with a function
+    for i = 1, 14 do Want(i, 1, 100, i) end
+    page:Refresh()
+    box.focus, box.text = true, "77"
+    page.list.offset = 3   -- as the mouse wheel scrolls it
+    page.list:Refresh()
+    box.focus = false
+    box.scripts.OnEditFocusLost(box)
+    _G.CreateFrame = create
+    assert.same({ 77, 1 }, { ns.R().shopping[1].want, ns.R().shopping[4].want })
+  end)
+
+  it("ignores an edit to an item removed while it was typed", function()
+    Want(1, 5, 100, 1)
+    ns.Shopping.Remove(1)
+    ns.Shopping.SetWant(1, 9)
+    ns.Shopping.SetMax(1, 50)
+    assert.is_nil(ns.R().shopping[1])
+  end)
+
   it("buys the few units under max when not enough are listed under it", function()
     Want(1, 20, 40, 1)
     have[1] = 4
