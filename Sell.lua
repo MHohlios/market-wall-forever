@@ -266,11 +266,11 @@ local function RefreshAuctions(id)
   local price = ReadPrice()
   local wall = PV.LiveWall(id)
   local bait = ns.R().bait[id]
-  local running, marked = 0, false
+  local running, yours = 0, nil
   for _, tier in ipairs(held and held.ladder or {}) do
     running = running + tier.q
-    local here = not marked and price and tier.p >= price
-    if here then marked = true end
+    local here = not yours and price and tier.p >= price
+    if here then yours = #rows + 1 end
     local note = P.AuctionNote(tier, wall, bait, price)
     rows[#rows + 1] = {
       price = tier.p,
@@ -280,6 +280,8 @@ local function RefreshAuctions(id)
     }
   end
   local more = #rows - LIST_ROWS
+  -- where your price would sit stays in view, as the last row, when it is past the cheapest levels
+  if yours and yours > LIST_ROWS then rows[LIST_ROWS] = rows[yours] end
   for i = #rows, LIST_ROWS + 1, -1 do rows[i] = nil end
   if more > 0 then
     page.rowHint:SetText(string.format("+ %d more price level%s  ·  click a row to price at it", more, more == 1 and "" or "s"))
@@ -353,7 +355,7 @@ function ns.RefreshSell()
     item.values = valuesOf(item.id, Deposit(item, 1))
   end
   page.grid:SetGroups(P.Groups(items), selectedID)
-  page.refresh:SetEnabled(ns.CanTrade())
+  page.refresh:SetEnabled(ns.CanTrade() and current ~= nil)
   if not current then selectedID = nil end
   RefreshSelected(current)
 end

@@ -64,6 +64,28 @@ describe("Sell page listings", function()
     assert.truthy(hint:find("+ 1 more price level ", 1, true))
   end)
 
+  -- Price each as typed: silver and copper
+  local function Priced(copper)
+    page.silver.GetText = function() return tostring(math.floor(copper / 100)) end
+    page.copper.GetText = function() return tostring(copper % 100) end
+  end
+
+  it("keeps your price in view as the last row when it sits past the cheapest levels", function()
+    Priced(1008)
+    Listed(11)
+    assert.equal(5, #shown)
+    assert.same({ 1001, 1002, 1003, 1004, 1008 }, { shown[1].price, shown[2].price, shown[3].price, shown[4].price, shown[5].price })
+    assert.is_true(shown[5].highlight)
+    assert.truthy(hint:find("+ 6 more price levels", 1, true))
+  end)
+
+  it("leaves the cheapest five as they are when your price sits among them", function()
+    Priced(1003)
+    Listed(11)
+    assert.equal(1005, shown[5].price)
+    assert.is_true(shown[3].highlight)
+  end)
+
   it("shows every level, with no count, when five or fewer are listed", function()
     Listed(3)
     assert.equal(3, #shown)
