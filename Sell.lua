@@ -10,7 +10,7 @@ local _, ns = ...
 local P, PV, Outlet = ns.SellPricing, ns.PriceView, ns.Outlet
 local ui = ns.ui
 
-local WARN, GREY = ns.COLOR.WARN, ns.COLOR.GREY
+local WARN, GREY, LABEL = ns.COLOR.WARN, ns.COLOR.GREY, ns.COLOR.LABEL
 local DURATIONS = { { 1, "12h" }, { 2, "24h" }, { 3, "48h" } }
 
 -- The Market tab's page is about 782 x 480 below the navigation row
@@ -176,7 +176,7 @@ local function UpdateTotals()
   page.post:SetText(quantity and ("Post " .. quantity) or "Post")
   if not price then
     ShowAnswer(nil)
-    page.info:SetText(GREY .. "Enter a price and a quantity from 1 to " .. (page.maxQuantity or 0) .. ".|r")
+    page.info:SetText(page.keepLine .. GREY .. "Enter a price and a quantity from 1 to " .. (page.maxQuantity or 0) .. ".|r")
     ShowWarnings({})
     return
   end
@@ -185,7 +185,7 @@ local function UpdateTotals()
 
   local info = P.InfoLine(price, page.start, P.Wall(page.item.id))
   if page.notes ~= "" then info = (info ~= "" and info .. "  " or "") .. page.notes end
-  page.info:SetText(GREY .. info .. "|r")
+  page.info:SetText(page.keepLine .. GREY .. info .. "|r")
   local warnings = Warnings(page.item, price, quantity, totals)
   -- shown with the warnings, but not one: posting a young item needs no confirmation
   local lowData = ns.LowDataText(ns.DaysOfData(page.item.id))
@@ -202,6 +202,9 @@ local function Post(confirmed)
       price = price,
       stats = ns.StatsFor(item.id),
       bait = ns.R().bait[item.id],
+      quantity = quantity,
+      sellable = item.sellable,
+      keep = item.rule and item.rule.keep,
     })
     if #reasons > 0 then
       StaticPopup_Show("MARKETWALL_CONFIRM_POST", table.concat(reasons, "\n"))
@@ -260,6 +263,32 @@ local function Select(id)
   ns.RefreshUI()
 end
 
+-- A bag item's right-click menu: set or clear its keep rule, shared with the Shopping tab
+local function KeepMenu(item)
+  local S, w = ns.Shopping, ns.widgets
+  local function SetRule(keep, restock)
+    S.SetRule(item.id, keep, restock)
+    ns.RefreshUI()
+  end
+  local function AskKeep(restock)
+    local initial = item.rule and item.rule.keep ~= S.ALL and item.rule.keep or item.count
+    w.Prompt("Keep how many " .. (ns.Name(item.id) or "of this item") .. ", counting your bags and bank?", tostring(initial), function(text)
+      local keep = S.ParseKeep(text)
+      if keep then SetRule(keep, restock) else ns.Print("Type a number, or All.") end
+    end)
+  end
+  w.ShowMenu({
+    { text = ns.ColorName(item.id) },
+    { text = "Never sell (keep all)", onClick = function() SetRule(S.ALL, false) end },
+    { text = "Keep...", onClick = function() AskKeep(false) end },
+    { text = "Keep and restock...", onClick = function() AskKeep(true) end },
+    { text = "Clear keep rule", disabled = item.rule == nil, onClick = function()
+      S.Remove(item.id)
+      ns.RefreshUI()
+    end },
+  })
+end
+
 local function RefreshAuctions(id)
   local held = ns.ladders[id]
   local rows = {}
@@ -312,6 +341,16 @@ local function Notes(id)
   return table.concat(notes, "  ·  ")
 end
 
+-- The selected item's keep rule ahead of the status line, "Keeping 10 (6 in bank) · 4 to sell
+-- ", or "" without a rule
+local function KeepLine(item)
+  if not item.rule then return "" end
+  local keep = item.rule.keep == ns.Shopping.ALL and "all" or tostring(item.rule.keep)
+  local bank = ns.Shopping.InBank(item.id)
+  return string.format("%sKeeping %s%s · %d to sell|r  ", LABEL, keep,
+    bank > 0 and (" (" .. bank .. " in bank)") or "", item.sellable)
+end
+
 local function RefreshSelected(item)
   page.item = item
   page.strip:SetShown(item ~= nil)
@@ -332,14 +371,16 @@ local function RefreshSelected(item)
   page.slot:SetItem(item)
   page.title:SetText(ns.ColorName(id) .. GREY .. "  ·  " .. item.count .. " in bags|r")
   page.notes = Notes(id)
+  page.keepLine = KeepLine(item)
   page.view:SetItem(id, nil, entry and entry.sell)
 
   page.maxQuantity = C_AuctionHouse.GetAvailablePostCount(item.location) or item.count
   page.start = P.StartingPrice(id)
   local focused = page.gold:HasFocus() or page.silver:HasFocus() or page.copper:HasFocus()
   if not page.priceEdited and not focused then SetPrice(page.start and page.start.price) end
+  -- starts at the units beyond the keep rule; posting more asks first
   if not page.quantityEdited and not page.quantity:HasFocus() then
-    page.quantity:SetText(tostring(page.maxQuantity))
+    page.quantity:SetText(tostring(math.min(page.maxQuantity, item.sellable)))
   end
   for duration, radio in pairs(page.durations) do radio:SetChecked(duration == ns.Cfg("sellDuration")) end
   UpdateTotals()
@@ -353,6 +394,8 @@ function ns.RefreshSell()
   for _, item in ipairs(items) do
     if item.id == selectedID then current = item end
     item.values = valuesOf(item.id, Deposit(item, 1))
+    item.rule = ns.R().shopping[item.id]
+    item.sellable = ns.Shopping.Sellable(item.id, item.count)
   end
   page.grid:SetGroups(P.Groups(items), selectedID)
   page.refresh:SetEnabled(ns.CanTrade() and current ~= nil)
@@ -612,7 +655,7 @@ function ns.BuildSellPage(parent)
   BuildWarnings(w)
   local bags = Panel(page, 0, BODY_TOP, LEFT_WIDTH, BODY_HEIGHT)
   page.bags = bags
-  page.grid = ns.SellBags.Grid(bags, LEFT_WIDTH, Select)
+  page.grid = ns.SellBags.Grid(bags, LEFT_WIDTH, Select, KeepMenu)
   BuildListings(w)
 
   -- bags change after posting, selling or looting; the main frame redraws when dirty

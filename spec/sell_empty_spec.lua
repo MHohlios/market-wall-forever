@@ -25,7 +25,7 @@ describe("Sell page empty state", function()
   end)
 
   it("hides once any group holds an item", function()
-    grid:SetGroups({ Group(ns.Outlet.AUCTION), Group(ns.Outlet.VENDOR, { id = 1, count = 1 }) })
+    grid:SetGroups({ Group(ns.Outlet.AUCTION), Group(ns.Outlet.VENDOR, { id = 1, count = 1, sellable = 1 }) })
     assert.is_false(emptyShown)
   end)
 end)

@@ -4,6 +4,8 @@ local P, Outlet = ns.SellPricing, ns.Outlet
 
 local GREY, LABEL = ns.COLOR.GREY, ns.COLOR.LABEL
 local ICON, GAP, HEADER, SCROLL_BAR = 34, 4, 20, 26
+local LOCK, LOCK_SIZE = "Interface\\Buttons\\LockButton-Locked-Up", 14
+local KEPT_ALPHA = 0.45
 
 local GROUP_TITLES = {
   [Outlet.AUCTION] = "Sell on the auction house",
@@ -27,8 +29,9 @@ local function ShowItemTip(self)
   GameTooltip:Show()
 end
 
--- An item icon with its stack count and a border in its quality colour.
--- slot:SetItem(item, selected) with item = { id, count, values = Outlet.Values }.
+-- An item icon with its units to sell, a lock when it has a keep rule, and a border in its
+-- quality colour. slot:SetItem(item, selected) with item = { id, sellable, rule = its keep rule
+-- or nil, values = Outlet.Values }.
 function SellBags.ItemSlot(parent, size)
   local slot = CreateFrame("Button", nil, parent)
   slot:SetSize(size, size)
@@ -43,6 +46,10 @@ function SellBags.ItemSlot(parent, size)
   slot.selected:SetAllPoints()
   slot.count = slot:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
   slot.count:SetPoint("BOTTOMRIGHT", -2, 2)
+  slot.lock = slot:CreateTexture(nil, "OVERLAY", nil, 2)
+  slot.lock:SetTexture(LOCK)
+  slot.lock:SetSize(LOCK_SIZE, LOCK_SIZE)
+  slot.lock:SetPoint("TOPLEFT", 1, -1)
   local hl = slot:CreateTexture(nil, "HIGHLIGHT")
   hl:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
   hl:SetBlendMode("ADD")
@@ -53,7 +60,8 @@ function SellBags.ItemSlot(parent, size)
   function slot:SetItem(item, selected)
     self.item = item
     self.icon:SetTexture(ns.Icon(item.id))
-    self.count:SetText(item.count > 1 and tostring(item.count) or "")
+    self.count:SetText(item.sellable > 1 and tostring(item.sellable) or "")
+    self.lock:SetShown(item.rule ~= nil)
     local quality = C_Item.GetItemInfo and select(3, C_Item.GetItemInfo(ns.BaseID(item.id)))
     local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
     self.border:SetShown(color ~= nil and quality > 1)
@@ -63,9 +71,19 @@ function SellBags.ItemSlot(parent, size)
   return slot
 end
 
--- Bags as icons under one header per outlet group (SellPricing.Groups), scrolled when they do
--- not fit. Fills its parent. onPick(id) runs when an icon is clicked.
-function SellBags.Grid(parent, width, onPick)
+-- A group's header: its outlet, item count and worth, or for kept items "Kept · not for sale (N)"
+local function HeaderText(group)
+  if group.outlet == P.KEPT then
+    return LABEL .. "Kept|r" .. GREY .. "  ·  not for sale (" .. #group.items .. ")|r"
+  end
+  local worth = group.value > 0 and ("  ·  " .. ns.Money(group.value)) or ""
+  return LABEL .. GROUP_TITLES[group.outlet] .. "|r" .. GREY .. "  ·  " .. #group.items .. "|r" .. worth
+end
+
+-- Bags as icons under one header per group (SellPricing.Groups), scrolled when they do not fit,
+-- with kept items dimmed. Fills its parent. onPick(id) runs when an icon is clicked, and
+-- onMenu(item) when it is right-clicked.
+function SellBags.Grid(parent, width, onPick, onMenu)
   local gridWidth = width - SCROLL_BAR - 4
   local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 4, -4)
@@ -98,7 +116,10 @@ function SellBags.Grid(parent, width, onPick)
     local slot = slots[i]
     if slot then return slot end
     slot = SellBags.ItemSlot(content, ICON)
-    slot:SetScript("OnClick", function(self) onPick(self.item.id) end)
+    slot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    slot:SetScript("OnClick", function(self, button)
+      if button == "RightButton" then onMenu(self.item) else onPick(self.item.id) end
+    end)
     slots[i] = slot
     return slot
   end
@@ -108,8 +129,7 @@ function SellBags.Grid(parent, width, onPick)
     for g, group in ipairs(groups) do
       local header = Header(g)
       header:SetPoint("TOPLEFT", 0, -y)
-      local worth = group.value > 0 and ("  ·  " .. ns.Money(group.value)) or ""
-      header.text:SetText(LABEL .. GROUP_TITLES[group.outlet] .. "|r" .. GREY .. "  ·  " .. #group.items .. "|r" .. worth)
+      header.text:SetText(HeaderText(group))
       header:Show()
       y = y + HEADER
       for i, item in ipairs(group.items) do
@@ -118,6 +138,7 @@ function SellBags.Grid(parent, width, onPick)
         local col, row = (i - 1) % columns, math.floor((i - 1) / columns)
         slot:SetPoint("TOPLEFT", col * (ICON + GAP), -(y + row * (ICON + GAP)))
         slot:SetItem(item, item.id == selectedID)
+        slot:SetAlpha(group.outlet == P.KEPT and KEPT_ALPHA or 1)
         slot:Show()
       end
       y = y + math.ceil(#group.items / columns) * (ICON + GAP) + 4

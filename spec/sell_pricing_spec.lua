@@ -230,6 +230,13 @@ describe("Sell page pricing", function()
     it("lists both reasons when both apply", function()
       assert.equal(2, #Ask({ price = 20, stats = range, bait = bait }))
     end)
+
+    it("asks before posting more than the units beyond the keep rule", function()
+      assert.same({}, Ask({ price = 250, quantity = 4, sellable = 4, keep = 10 }))
+      assert.same({ "This dips into the 10 you keep." }, Ask({ price = 250, quantity = 5, sellable = 4, keep = 10 }))
+      assert.equal(1, #Ask({ price = 250, quantity = 1, sellable = 0, keep = ns.Shopping.ALL }))
+      assert.same({}, Ask({ price = 250, quantity = 8, sellable = 8 }))   -- no rule
+    end)
   end)
 
   describe("totals", function()
@@ -300,7 +307,9 @@ describe("Sell page pricing", function()
   end)
 
   describe("bag groups", function()
-    local function Item(id, count, values) return { id = id, count = count, values = values } end
+    local function Item(id, count, values, sellable)
+      return { id = id, count = count, sellable = sellable or count, values = values }
+    end
 
     local function Summary(groups)
       local summary = {}
@@ -356,6 +365,16 @@ describe("Sell page pricing", function()
       local thinNoVendor = O.Values({ wall = 1000, supplied = false, cut = 0.05 })
       assert.same({ { O.AUCTION, 19000 + 950, { 1, 2 } }, { O.VENDOR, 0, {} } },
         Summary(P.Groups({ Item(1, 1, thin), Item(2, 1, thinNoVendor) })))
+    end)
+
+    it("puts items with nothing beyond their keep rule in Kept, last, and values the rest by the units to sell", function()
+      local ah = { outlet = O.AUCTION, best = 100 }
+      local groups = P.Groups({
+        Item(1, 8, ah, 0), Item(2, 8, ah, 3), Item(3, 2, { outlet = O.NO_DATA, vendor = 0, best = 0 }),
+        Item(4, 1, { outlet = O.VENDOR, vendor = 50, best = 50 }, 0),
+      })
+      assert.same({ { O.AUCTION, 300, { 2 } }, { O.VENDOR, 0, {} }, { O.NO_DATA, 0, { 3 } }, { P.KEPT, 0, { 1, 4 } } },
+        Summary(groups))
     end)
   end)
 end)

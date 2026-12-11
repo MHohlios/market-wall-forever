@@ -17,12 +17,17 @@ A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
   item's normal range (more than 30% under up to 1g, sliding toward 70% under for dearer
   items, as Auctionator does) or matches a bait price. "No reliable price" holds items your scans
   have never priced, and items with no vendor price whose auction house price nets nothing
-  after the cut and deposit.
-- **Shopping**: one list of items you keep on you with how many you want, and a button that
-  buys the shortfall within your max price. See below.
+  after the cut and deposit. Sell offers only the units above an item's keep rule: each slot
+  shows those units, a lock marks an item with a rule, and items with none to sell sit dimmed
+  in a **Kept · not for sale** group at the bottom. Right-click any bag item to set its rule.
+  See below.
+- **Shopping and keep list**: one list of the items you keep, each with how many to keep (or
+  All) and whether to restock it, and a button that buys the shortfall within your max price.
+  See below.
 - **Vendor marks**: while a merchant window is open, bag items the vendor pays most for (by
   the Sell page's rule) get a gold border and a coin, in Baganator's bags or the game's own.
-  Items never priced and items with no vendor price stay unmarked. Nothing is sold for you.
+  Items never priced, items with no vendor price and items with no units above their keep
+  rule stay unmarked. Nothing is sold for you.
 - **Item search**: an MW button on the minimap opens a window, anywhere in the world,
   to look up any item MarketWall has seen. See below.
 - **Tooltips**: what one unit nets through a vendor, the market and disenchanting, after
@@ -233,15 +238,29 @@ exactly what the button does.
 Press the key yourself. Turbo keys, auto-clickers and macro software can get your
 account banned. MarketWall never searches or buys on its own.
 
-## Shopping list
+## Shopping and keep list
 
-The **Shopping** tab keeps one list, your base loadout: each item with how many you want on
-hand, such as 20 Light Feathers. Add an item by shift-clicking it from your bags or a link
-into the box under the list, or by typing its name. Right-click a row to remove it. The list
+The **Shopping** tab keeps one list of keep rules, used by both the Shopping tab and the Sell
+page. Each item has a **Keep**, a number or **All**, and a **Restock** switch:
+
+| You want | Keep | Restock | Shopping buys | Sell offers |
+|---|---|---|---|---|
+| A base loadout: 20 Light Feathers | 20 | on | up to 20 | anything over 20 |
+| 10 bandages kept, extras sold, never bought | 10 | off | nothing | anything over 10 |
+| Never sell, never buy (tools, keepsakes) | All | off | nothing | nothing |
+
+Add an item by shift-clicking it from your bags or a link into the box under the list, or by
+typing its name, or right-click it on the Sell page. Right-click a row to remove it. The list
 is saved with your watchlist, so it is kept per realm and faction like the rest of the
-auction house history.
+auction house history. A list saved before keep rules carries over unchanged: each item's
+Want becomes its Keep, with Restock on.
 
-- **Want** is how many you keep. **Have** counts your bags and bank. Units you buy wait in
+- **Keep** is how many you keep: type a number, or **All** for an item you never sell. Keep
+  All turns Restock off; it can't be restocked.
+- **Restock** on: Buy next tops the item up to Keep. Restock-off items sit under a divider
+  with no prices, their status saying how many extra units Sell may take, or **Never sold**.
+  Buy next, Scan list and the cost footer ignore them.
+- **Have** counts your bags and bank. Units you buy wait in
   your mailbox, so Have counts them as arrived until your bags and bank reach that count;
   MarketWall remembers this until you log out. For random-suffix gear ("of the Bear") Have
   counts every suffix of the item, since the game counts by item ID. **To buy** is the gap.
@@ -259,6 +278,20 @@ auction house history.
   shortfall in one purchase, gear one auction a press. Listings older than two minutes are
   searched again first. Press it again for the next item. The footer counts the items left to
   buy and what they cost within your max.
+
+### Kept units on the Sell page
+
+Keep counts your bags and bank together, and Sell offers only what's in your bags above
+Keep: with Keep 10, 6 in the bank and 8 in your bags, Sell offers 4. Keep All offers none.
+
+- Each bag slot shows the units you could sell, and a lock marks an item with a keep rule.
+  Items with nothing to sell move to a dimmed **Kept · not for sale** group at the bottom;
+  click one there to change its rule.
+- With an item that has a rule selected, the line under Price each starts "Keeping 10 (6 in
+  bank) · 4 to sell". Quantity starts at the units to sell; posting more asks first, saying
+  it dips into the units you keep.
+- Right-click any bag item for its rule: **Never sell (keep all)**, **Keep...** or **Keep and
+  restock...**, which ask how many, or **Clear keep rule**.
 
 The tab added `Shopping.lua` and `ShoppingView.lua`, so restart the game once after updating
 to it.

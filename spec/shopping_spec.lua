@@ -72,8 +72,8 @@ describe("the Shopping tab", function()
     _G.GetMoney, _G.GetTime, _G.C_Timer, _G.C_Item, _G.C_AuctionHouse = nil, nil, nil, nil, nil
   end)
 
-  local function Want(key, want, max, added)
-    ns.R().shopping[key] = { want = want, max = max, added = added }
+  local function Restock(key, keep, max, added)
+    ns.R().shopping[key] = { keep = keep, restock = true, max = max, added = added }
   end
 
   local function Status(key)
@@ -83,17 +83,17 @@ describe("the Shopping tab", function()
   end
 
   it("labels each item as the mockup does", function()
-    Want(1, 20, 15, 1)
+    Restock(1, 20, 15, 1)
     ns.ladders[1] = Held({ { 12, 40 } })
-    Want(2, 10, nil, 2)
+    Restock(2, 10, nil, 2)
     ns.ladders[2] = Held({}, "none")
-    Want(3, 10, 125, 3)
+    Restock(3, 10, 125, 3)
     have[3] = 10
-    Want(4, 20, 40, 4)
+    Restock(4, 20, 40, 4)
     ns.ladders[4] = Held({ { 38, 9 }, { 41, 50 } })
-    Want(5, 2, 45, 5)
+    Restock(5, 2, 45, 5)
     ns.ladders[5] = Held({ { 42, 5 } })
-    Want(6, 3, nil, 6)
+    Restock(6, 3, nil, 6)
     assert.same({ "Next", "Not on the AH", "Stocked", "Only 9 under max", "", "Set a max" },
       { Status(1), Status(2), Status(3), Status(4), Status(5), Status(6) })
   end)
@@ -103,10 +103,10 @@ describe("the Shopping tab", function()
     local function Keep(region) function region:SetText(text) self.text = text end end
     Keep(page.buy)
     Keep(page.footer)
-    Want(1, 20, 15, 1)
+    Restock(1, 20, 15, 1)
     have[1] = 6
     ns.ladders[1] = Held({ { 12, 40 } })
-    Want(2, 4, 100, 2)
+    Restock(2, 4, 100, 2)
     ns.ladders[2] = Held({ { 90, 1 } })
     page:Refresh()
     assert.equal("Buy next: 14 × item:1", page.buy.text)
@@ -114,7 +114,7 @@ describe("the Shopping tab", function()
   end)
 
   it("buys only the shortfall, and only units at or under max", function()
-    Want(1, 20, 15, 1)
+    Restock(1, 20, 15, 1)
     have[1] = 6
     ns.ladders[1] = Held({ { 12, 10 }, { 15, 10 }, { 16, 50 } })
     ns.Shopping.BuyNext()
@@ -125,7 +125,7 @@ describe("the Shopping tab", function()
   end)
 
   it("cancels when the game quotes a unit price over max, even within the total", function()
-    Want(1, 2, 10, 1)
+    Restock(1, 2, 10, 1)
     ns.ladders[1] = Held({ { 10, 2 } })
     ns.Shopping.BuyNext()
     fire("COMMODITY_PRICE_UPDATED", 11, 20)
@@ -138,7 +138,7 @@ describe("the Shopping tab", function()
     Keep(page.buy)
     Keep(page.footer)
     Keep(page.note)
-    Want(1, 5, 100, 1)
+    Restock(1, 5, 100, 1)
     page:Refresh()
     assert.equal("Buy next: 5 × item:1", page.buy.text)
     assert.equal("1 item not scanned yet", addon.Plain(page.footer.text))
@@ -158,7 +158,7 @@ describe("the Shopping tab", function()
     end
     local page = ns.ShoppingView.Build(CreateFrame("Frame"))
     _G.CreateFrame = create
-    for _, box in ipairs({ page.list.rows[1].want, page.list.rows[1].max }) do
+    for _, box in ipairs({ page.list.rows[1].keep, page.list.rows[1].max }) do
       function box:HasFocus() return self.focus end
       function box:SetText(text) self.text = text end
       function box:GetText() return self.text end
@@ -172,20 +172,31 @@ describe("the Shopping tab", function()
     box.scripts.OnEditFocusLost(box)
   end
 
-  it("saves a Want typed before the list scrolls to the item it was typed for", function()
+  it("saves a Keep typed before the list scrolls to the item it was typed for", function()
     local page, row = EditPage()
-    for i = 1, 14 do Want(i, 1, 100, i) end
+    for i = 1, 14 do Restock(i, 1, 100, i) end
     page:Refresh()
-    row.want.focus, row.want.text = true, "77"
+    row.keep.focus, row.keep.text = true, "77"
     page.list.offset = 3   -- as the mouse wheel scrolls it
     page.list:Refresh()
-    Leave(row.want)
-    assert.same({ 77, 1 }, { ns.R().shopping[1].want, ns.R().shopping[4].want })
+    Leave(row.keep)
+    assert.same({ 77, 1 }, { ns.R().shopping[1].keep, ns.R().shopping[4].keep })
+  end)
+
+  it("turns Restock off when Keep is typed as All", function()
+    local page, row = EditPage()
+    Restock(1, 5, 100, 1)
+    page:Refresh()
+    row.keep.focus, row.keep.text = true, "all"
+    Leave(row.keep)
+    assert.same({ "all", false }, { ns.R().shopping[1].keep, ns.R().shopping[1].restock })
+    ns.Shopping.SetRestock(1, true)
+    assert.is_false(ns.R().shopping[1].restock)
   end)
 
   it("keeps a default Max each following the wall when its box is only clicked into", function()
     local page, row = EditPage()
-    Want(1, 5, nil, 1)
+    Restock(1, 5, nil, 1)
     ns.R().days[1] = { [ns.Today()] = { 1000 } }
     page:Refresh()
     row.max.focus = true
@@ -197,15 +208,16 @@ describe("the Shopping tab", function()
   end)
 
   it("ignores an edit to an item removed while it was typed", function()
-    Want(1, 5, 100, 1)
+    Restock(1, 5, 100, 1)
     ns.Shopping.Remove(1)
-    ns.Shopping.SetWant(1, 9)
+    ns.Shopping.SetKeep(1, 9)
+    ns.Shopping.SetRestock(1, false)
     ns.Shopping.SetMax(1, 50)
     assert.is_nil(ns.R().shopping[1])
   end)
 
   it("buys the few units under max when not enough are listed under it", function()
-    Want(1, 20, 40, 1)
+    Restock(1, 20, 40, 1)
     have[1] = 4
     ns.ladders[1] = Held({ { 38, 9 }, { 41, 50 } })
     ns.Shopping.BuyNext()
@@ -213,9 +225,9 @@ describe("the Shopping tab", function()
   end)
 
   it("moves to the next item once a purchase succeeds, though the units wait in the mailbox", function()
-    Want(1, 20, 15, 1)
+    Restock(1, 20, 15, 1)
     ns.ladders[1] = Held({ { 12, 40 } })
-    Want(2, 5, 30, 2)
+    Restock(2, 5, 30, 2)
     ns.ladders[2] = Held({ { 25, 40 } })
     ns.Shopping.BuyNext()
     fire("COMMODITY_PRICE_UPDATED", 12, 20 * 12)
@@ -225,10 +237,10 @@ describe("the Shopping tab", function()
   end)
 
   it("counts bought units until they arrive, across auction house visits", function()
-    Want(1, 20, 15, 1)
+    Restock(1, 20, 15, 1)
     have[1] = 6
     ns.ladders[1] = Held({ { 12, 40 } })
-    Want(2, 5, 30, 2)
+    Restock(2, 5, 30, 2)
     ns.ladders[2] = Held({ { 25, 40 } })
     ns.Shopping.BuyNext()
     fire("COMMODITY_PRICE_UPDATED", 12, 14 * 12)
@@ -245,7 +257,7 @@ describe("the Shopping tab", function()
 
   it("counts units used after the mail arrives while the tab was closed", function()
     ns.ShoppingView.Build(CreateFrame("Frame"))
-    Want(1, 20, 15, 1)
+    Restock(1, 20, 15, 1)
     have[1] = 6
     ns.ladders[1] = Held({ { 12, 40 } })
     ns.Shopping.BuyNext()
@@ -266,7 +278,7 @@ describe("the Shopping tab", function()
     ns.ahOpen = true
     local bids = {}
     _G.C_AuctionHouse.PlaceBid = function(id) bids[#bids + 1] = id end
-    Want(7, 2, 150, 1)
+    Restock(7, 2, 150, 1)
     ns.ladders[7] = Held({ { 140, 1 }, { 150, 1 } }, "item")
     ns.ladders[7].auctions = { { id = 70, price = 140 }, { id = 71, price = 150 } }
     local before = #frames
@@ -282,18 +294,18 @@ describe("the Shopping tab", function()
   end)
 
   it("skips items not on the auction house and items without a max", function()
-    Want(1, 10, 500, 1)
+    Restock(1, 10, 500, 1)
     ns.ladders[1] = Held({}, "none")
-    Want(2, 10, nil, 2)
+    Restock(2, 10, nil, 2)
     ns.ladders[2] = Held({ { 5, 40 } })
-    Want(3, 2, 50, 3)
+    Restock(3, 2, 50, 3)
     ns.ladders[3] = Held({ { 45, 9 } })
     ns.Shopping.BuyNext()
     assert.same({ { 3, 2 } }, started)
   end)
 
   it("buys one auction of gear at or under max, and none over it", function()
-    Want(7, 2, 150, 1)
+    Restock(7, 2, 150, 1)
     ns.ladders[7] = Held({ { 150, 3 } }, "item")
     ns.ladders[7].auctions = { { id = 70, price = 150 } }
     ns.Shopping.BuyNext()
@@ -305,10 +317,126 @@ describe("the Shopping tab", function()
   end)
 
   it("searches stale listings again instead of buying from them", function()
-    Want(1, 20, 15, 1)
+    Restock(1, 20, 15, 1)
     ns.ladders[1] = Held({ { 12, 40 } }, "commodity", 121)
     ns.Shopping.BuyNext()
     assert.same({}, started)
     assert.is_true(ns.scanState.running)
+  end)
+
+  it("leaves Restock-off items out of Buy next, Scan list and the footer", function()
+    local page = ns.ShoppingView.Build(CreateFrame("Frame"))
+    local function Keep(region) function region:SetText(text) self.text = text end end
+    Keep(page.buy)
+    Keep(page.footer)
+    ns.Shopping.SetRule(1, 10, false)   -- short, listed cheap, and added first
+    ns.R().shopping[1].added = 1
+    ns.ladders[1] = Held({ { 5, 40 } })
+    ns.Shopping.SetRule(2, 3, false)    -- short and never searched
+    ns.R().shopping[2].added = 2
+    Restock(3, 4, 100, 3)
+    ns.ladders[3] = Held({ { 90, 9 } })
+    page:Refresh()
+    assert.equal("Buy next: 4 × item:3", page.buy.text)
+    assert.equal("To buy: 1 item, about 3s 60c at the cheapest prices within your max", addon.Plain(page.footer.text))
+    local scanned
+    ns.StartWatchScan = function(keys) scanned = keys end
+    ns.Shopping.ScanList()
+    assert.same({ 3 }, scanned)
+    ns.Shopping.BuyNext()
+    assert.same({ { 3, 4 } }, started)
+  end)
+
+  it("lists Restock-off items under a divider, each with what Sell may take", function()
+    local page = ns.ShoppingView.Build(CreateFrame("Frame"))
+    ns.Shopping.SetRule(1, 10, false)
+    ns.R().shopping[1].added = 1
+    have[1] = 14
+    ns.Shopping.SetRule(2, ns.Shopping.ALL, true)   -- Keep All is never restocked
+    ns.R().shopping[2].added = 2
+    Restock(3, 2, 45, 3)
+    page:Refresh()
+    local rows = {}
+    for i, entry in ipairs(page.list.data) do
+      rows[i] = entry.divider and "divider" or (entry.id .. " " .. addon.Plain(entry.cells[9]))
+    end
+    assert.same({ "3 Next", "divider", "1 4 extra to sell", "2 Never sold" }, rows)
+  end)
+end)
+
+describe("keep rules", function()
+  local ns, bags, bank
+
+  before_each(function()
+    local fire
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    bags, bank = {}, {}
+    _G.C_Item = {
+      GetItemCount = function(id, withBank) return (bags[id] or 0) + (withBank and bank[id] or 0) end,
+    }
+  end)
+  after_each(function() _G.C_Item = nil end)
+
+  it("turns a list saved with Want into Keep rules with Restock on, keeping the rest", function()
+    MarketWallDB.realms[ns.RealmKey()] = { shopping = {
+      [1] = { want = 20, max = 15, added = 7 },
+      ["2:5"] = { want = 0, added = 8 },
+    } }
+    assert.same({
+      [1] = { keep = 20, restock = true, max = 15, added = 7 },
+      ["2:5"] = { keep = 0, restock = true, added = 8 },
+    }, ns.R().shopping)
+  end)
+
+  it("sells only the bag units over Keep, with the bank counting toward Keep", function()
+    bags[1], bank[1] = 8, 6
+    assert.equal(8, ns.Shopping.Sellable(1))   -- no rule
+    ns.Shopping.SetRule(1, 10, false)
+    assert.equal(4, ns.Shopping.Sellable(1))
+    ns.Shopping.SetRule(1, 2, true)            -- the bank alone covers Keep
+    assert.equal(8, ns.Shopping.Sellable(1))
+    ns.Shopping.SetRule(1, 20, true)           -- Keep above Have
+    assert.equal(0, ns.Shopping.Sellable(1))
+    ns.Shopping.SetRule(1, ns.Shopping.ALL, false)
+    assert.equal(0, ns.Shopping.Sellable(1))
+    assert.equal(6, ns.Shopping.InBank(1))
+  end)
+
+  it("counts bought units waiting in the mail toward Keep", function()
+    bags[1] = 5
+    ns.Shopping.SetRule(1, 10, true)
+    ns.Shopping.Bought(1, 10)
+    assert.equal(5, ns.Shopping.Sellable(1))
+  end)
+
+  it("never offers kept units once extras sold before the mail arrived", function()
+    bags[1] = 10
+    ns.Shopping.SetRule(1, 10, true)
+    ns.Shopping.Bought(1, 10)
+    bags[1] = 0          -- the 10 extras sold while the purchase waits in the mail
+    ns.Shopping.BagsChanged()
+    bags[1] = 10         -- the mail is collected
+    ns.Shopping.BagsChanged()
+    assert.equal(0, ns.Shopping.Sellable(1))
+  end)
+
+  it("offers only the extras when Keep is lowered and some sold before the mail arrived", function()
+    bags[1] = 5
+    ns.Shopping.SetRule(1, 20, true)
+    ns.Shopping.Bought(1, 15)
+    ns.Shopping.SetRule(1, 10, true)
+    assert.equal(5, ns.Shopping.Sellable(1))
+    bags[1] = 0          -- those 5 sold
+    ns.Shopping.BagsChanged()
+    bags[1] = 15         -- the 15 bought arrive
+    ns.Shopping.BagsChanged()
+    assert.equal(5, ns.Shopping.Sellable(1))
+  end)
+
+  it("reads Keep as a whole number or All", function()
+    assert.same({ 12, "all", "all" }, { ns.Shopping.ParseKeep(" 12.7 "), ns.Shopping.ParseKeep("All"), ns.Shopping.ParseKeep("ALL") })
+    assert.is_nil(ns.Shopping.ParseKeep("-1"))
+    assert.is_nil(ns.Shopping.ParseKeep("lots"))
   end)
 end)

@@ -11,16 +11,17 @@ local COIN = "Interface\\MoneyFrame\\UI-GoldIcon"
 local BORDER = "Interface\\Common\\WhiteIconFrame"
 local COIN_SIZE = 13
 
--- Whether an item with these Outlet values is marked: only at an open merchant, and only when
--- the vendor is its best outlet and pays something
-function VendorMarks.Marked(merchantOpen, values)
-  return merchantOpen and values.outlet == Outlet.VENDOR and values.vendor > 0
+-- Whether an item with these Outlet values is marked: only at an open merchant, only with units
+-- to sell beyond its keep rule (Shopping.Sellable), and only when the vendor is its best outlet
+-- and pays something
+function VendorMarks.Marked(merchantOpen, values, sellable)
+  return merchantOpen and sellable > 0 and values.outlet == Outlet.VENDOR and values.vendor > 0
 end
 
 local valuesOf   -- Outlet.Game(), read on each refresh while a merchant is open; nil otherwise
 
 local function IsMarked(id)
-  return id ~= nil and VendorMarks.Marked(valuesOf ~= nil, valuesOf and valuesOf(id))
+  return id ~= nil and valuesOf ~= nil and VendorMarks.Marked(true, valuesOf(id), ns.Shopping.Sellable(id))
 end
 
 -- A coin in owner and a gold border around button; the caller places the coin

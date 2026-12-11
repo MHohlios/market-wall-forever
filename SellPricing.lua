@@ -143,14 +143,19 @@ function P.AskThreshold(reference)
   return reference * (0.3 + 0.4 * math.min(1, 10000 / reference))
 end
 
--- The reasons to ask before posting, each one line: the price is under P.AskThreshold of the
--- bottom of the item's normal range, or it matches the item's bait. Every other warning is a
--- note on the page only. f: price; stats; bait.
+-- The reasons to ask before posting, each one line: the quantity dips into the units you keep,
+-- the price is under P.AskThreshold of the bottom of the item's normal range, or it matches the
+-- item's bait. Every other warning is a note on the page only. f: price; stats; bait; quantity;
+-- sellable, the units beyond the keep rule; keep, the rule's Keep or nil without one.
 function P.AskFirst(f)
   local reasons = {}
+  if f.keep and f.quantity > f.sellable then
+    reasons[1] = f.keep == ns.Shopping.ALL and "This dips into the units you keep: you keep all of them."
+      or string.format("This dips into the %d you keep.", f.keep)
+  end
   local stats = f.stats
   if stats and stats.n > 0 and f.price < P.AskThreshold(stats.p25) then
-    reasons[1] = string.format("%s is %d%% under this item's normal range (%s - %s).",
+    reasons[#reasons + 1] = string.format("%s is %d%% under this item's normal range (%s - %s).",
       ns.Money(f.price), ns.Round((stats.p25 - f.price) / stats.p25 * 100), ns.Money(stats.p25), ns.Money(stats.p75))
   end
   local bait = P.BaitMatch(f)
@@ -188,19 +193,23 @@ function P.Group(values)
   return values.outlet
 end
 
+-- The group of items with nothing to sell beyond their keep rule
+P.KEPT = "kept"
+
 -- The bag groups in the order the Sell page shows them. The first two always show, even when empty.
-local GROUP_ORDER = { Outlet.AUCTION, Outlet.VENDOR, Outlet.DISENCHANT, Outlet.NO_DATA }
+local GROUP_ORDER = { Outlet.AUCTION, Outlet.VENDOR, Outlet.DISENCHANT, Outlet.NO_DATA, P.KEPT }
 local ALWAYS_SHOWN = 2
 
--- Bags grouped by best outlet (P.Group). items: { id, count, values = Outlet.Values }. Each group:
--- { outlet, items, value }; items most valuable first. Groups keep GROUP_ORDER; the auction house
--- and Vendor groups are always present, the others only when they hold items.
+-- Bags grouped by best outlet (P.Group), and items with no units to sell under Kept, last.
+-- items: { id, count, sellable, values = Outlet.Values }. Each group: { outlet, items, value },
+-- value counting sellable units; items most valuable first. Groups keep GROUP_ORDER; the
+-- auction house and Vendor groups are always present, the others only when they hold items.
 function P.Groups(items)
   local byOutlet = {}
   for _, outlet in ipairs(GROUP_ORDER) do byOutlet[outlet] = { outlet = outlet, items = {}, value = 0 } end
   for _, item in ipairs(items) do
-    local group = byOutlet[P.Group(item.values)]
-    item.value = item.values.best * item.count
+    local group = byOutlet[item.sellable > 0 and P.Group(item.values) or P.KEPT]
+    item.value = item.values.best * item.sellable
     group.items[#group.items + 1] = item
     group.value = group.value + item.value
   end
