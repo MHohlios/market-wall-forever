@@ -243,6 +243,22 @@ describe("the Shopping tab", function()
     assert.equal(8, ns.Shopping.Plans()[1].toBuy)
   end)
 
+  it("counts units used after the mail arrives while the tab was closed", function()
+    ns.ShoppingView.Build(CreateFrame("Frame"))
+    Want(1, 20, 15, 1)
+    have[1] = 6
+    ns.ladders[1] = Held({ { 12, 40 } })
+    ns.Shopping.BuyNext()
+    fire("COMMODITY_PRICE_UPDATED", 12, 14 * 12)
+    fire("COMMODITY_PURCHASE_SUCCEEDED")
+    fire("AUCTION_HOUSE_CLOSED")
+    have[1] = 20   -- the mail is collected
+    fire("BAG_UPDATE_DELAYED")
+    have[1] = 19   -- one used
+    fire("BAG_UPDATE_DELAYED")
+    assert.equal(1, ns.Shopping.Plans()[1].toBuy)
+  end)
+
   it("never bids twice on the gear auction just bought before the rescan", function()
     local frames
     ns, fire, frames = addon.Load()

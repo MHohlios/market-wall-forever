@@ -257,6 +257,9 @@ function View.Build(parent)
 
   -- Have changes as bags and the bank change
   page:RegisterEvent("BAG_UPDATE_DELAYED")
-  page:SetScript("OnEvent", function() ns.ui.dirty = true end)
+  page:SetScript("OnEvent", function()
+    S.BagsChanged()
+    ns.ui.dirty = true
+  end)
   return page
 end

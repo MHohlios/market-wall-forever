@@ -69,6 +69,12 @@ local function Have(key)
   return count
 end
 
+-- Bags or bank changed: forget each expected count the real one has reached, so units used
+-- after the mail arrives count as gone even while the tab is closed
+function Shopping.BagsChanged()
+  for key in pairs(expected) do Have(key) end
+end
+
 -- Every purchase through MarketWall (ns.AddPosition); only listed items are tracked
 function Shopping.Bought(key, qty)
   if ns.R().shopping[key] then expected[key] = Have(key) + qty end
