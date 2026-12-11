@@ -51,4 +51,13 @@ describe("Sell page bag range", function()
     ns.RefreshSell()
     assert.same({ [BACKPACK_ITEM] = true, [BAG_4_ITEM] = true }, ItemIDs())
   end)
+
+  it("moves an item kept whole to the Kept group, last", function()
+    _G.C_Item.GetItemCount = function() return 1 end
+    ns.Shopping.SetRule(BACKPACK_ITEM, ns.Shopping.ALL, false)
+    ns.RefreshSell()
+    local groups = ns.SellPricing.Groups(grouped)
+    local kept = groups[#groups]
+    assert.same({ ns.SellPricing.KEPT, BACKPACK_ITEM, 0 }, { kept.outlet, kept.items[1].id, kept.items[1].sellable })
+  end)
 end)

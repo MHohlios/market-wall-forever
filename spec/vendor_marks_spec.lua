@@ -14,7 +14,7 @@ describe("VendorMarks", function()
   -- Whether an open merchant marks an item at these prices
   local function Marked(p)
     p.cut = CUT
-    return ns.VendorMarks.Marked(true, O.Values(p))
+    return ns.VendorMarks.Marked(true, O.Values(p), 1)
   end
 
   it("marks an item the vendor pays most for", function()
@@ -44,7 +44,29 @@ describe("VendorMarks", function()
 
   it("marks nothing while no merchant is open", function()
     local values = O.Values({ vendor = 200, wall = 100, supplied = true, cut = CUT })
-    assert.is_false(ns.VendorMarks.Marked(false, values))
+    assert.is_false(ns.VendorMarks.Marked(false, values, 1))
+  end)
+
+  it("leaves an item with no units beyond its keep rule", function()
+    local values = O.Values({ vendor = 200, wall = 100, supplied = true, cut = CUT })
+    assert.is_false(ns.VendorMarks.Marked(true, values, 0))
+  end)
+
+  it("marks only the bag items with units beyond their keep rule in Baganator's bags", function()
+    local isMarked
+    _G.Baganator = { API = { RequestItemButtonsRefresh = function() end,
+      RegisterCornerWidget = function(_, _, onUpdate) isMarked = onUpdate end } }
+    _G.C_Item = { GetItemCount = function(id, withBank) return id == 1 and (withBank and 9 or 4) or 3 end,
+      GetItemInfo = function() return "Item", "link", 1, 1, 1, "", "", 20, "", 0, 200 end }
+    finally(function() _G.Baganator, _G.C_Item = nil, nil end)
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    ns.R().days[1] = { [ns.Today()] = { 100 } }
+    ns.R().days[2] = { [ns.Today()] = { 100 } }
+    fire("MERCHANT_SHOW")
+    ns.Shopping.SetRule(1, 9, false)   -- 4 in bags and 5 in the bank: all kept
+    assert.is_false(isMarked(nil, { itemID = 1 }))
+    assert.is_true(isMarked(nil, { itemID = 2 }))
   end)
 
   it("redraws Baganator's marks when prices or settings change at an open merchant", function()

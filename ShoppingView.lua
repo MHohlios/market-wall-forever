@@ -14,20 +14,25 @@ local DASH = GREY .. "—|r"
 local NEXT_TINT = { 1, 0.82, 0, 0.12 }
 
 local COLUMNS = {
-  { "Item", 190 },
-  { "Want", 60, "RIGHT" },
-  { "Have", 55, "RIGHT" },
-  { "To buy", 60, "RIGHT" },
+  { "Item", 165 },
+  { "Keep", 55, "RIGHT" },
+  { "Restock", 55, "CENTER" },
+  { "Have", 50, "RIGHT" },
+  { "To buy", 55, "RIGHT" },
   { "Cheapest each", 95, "RIGHT", money = true },
-  { "Max each", 85, "RIGHT" },
-  { "Cost", 90, "RIGHT", money = true },
-  { "Status", 115 },
+  { "Max each", 80, "RIGHT" },
+  { "Cost", 85, "RIGHT", money = true },
+  { "Status", 110 },
 }
-local WANT_COL, MAX_COL = 2, 6
+local KEEP_COL, RESTOCK_COL, MAX_COL = 2, 3, 7
+local DIVIDER = "Kept, not restocked: Sell leaves these alone up to Keep"
 
 local page
 
 function View.StatusText(plan)
+  if plan.status == "kept" then
+    return GREY .. (plan.extra and (plan.extra .. " extra to sell") or "Never sold") .. "|r"
+  end
   if plan.next then
     if plan.status == "buyable" and plan.units < plan.toBuy then
       return LABEL .. "Next|r" .. WARN .. " · only " .. plan.units .. "|r"
@@ -44,12 +49,19 @@ function View.StatusText(plan)
 end
 
 local function Entry(plan)
+  if not plan.restock then   -- nothing to buy, so no price columns
+    return {
+      id = plan.key, plan = plan,
+      cells = { ns.ColorName(plan.key), "", "", tostring(plan.have), DASH, DASH, DASH, DASH, View.StatusText(plan) },
+    }
+  end
   local notListed = plan.status == "notlisted"
   return {
     id = plan.key, plan = plan, tint = plan.next and NEXT_TINT or nil,
     cells = {
       ns.ColorName(plan.key),
-      "",   -- Want and Max each are edit boxes over the row
+      "",   -- Keep, Restock and Max each are controls over the row
+      "",
       tostring(plan.have),
       plan.toBuy == 0 and (GREY .. "0|r") or tostring(plan.toBuy),
       plan.cheapest or DASH,
@@ -58,6 +70,13 @@ local function Entry(plan)
       View.StatusText(plan),
     },
   }
+end
+
+-- The row between the Restock-on and Restock-off items; its text spans the row
+local function DividerEntry()
+  local cells = {}
+  for c = 1, #COLUMNS do cells[c] = "" end
+  return { divider = true, cells = cells }
 end
 
 -- The next purchase on the button: "Buy next: 14 × Light Feather". An item that is not a
@@ -70,12 +89,12 @@ local function BuyNextText(plan)
   return string.format("Buy next: %d × %s", units, ns.Name(plan.key))
 end
 
--- How old the list's oldest prices are, as "prices live, 3 min ago", and whether any come
--- from a full scan rather than a live search
+-- How old the restocked items' oldest prices are, as "prices live, 3 min ago", and whether any
+-- come from a full scan rather than a live search
 local function PricesAge(plans)
   local oldest, fromFullScan
   for _, plan in ipairs(plans) do
-    local held = ns.ladders[plan.key]
+    local held = plan.restock and ns.ladders[plan.key]
     if held then
       if not oldest or held.t < oldest then oldest = held.t end
       fromFullScan = fromFullScan or held.kind == "scan"
@@ -110,18 +129,30 @@ local function Footer(plans)
   return table.concat(parts, GREY .. " · |r")
 end
 
--- The edit boxes show their row's Want and Max each, unless you are typing in one
+local function KeepText(keep)
+  return keep == S.ALL and "All" or tostring(keep)
+end
+
+-- The controls show their row's Keep, Restock and Max each, unless you are typing in one; the
+-- divider row shows its text instead
 local function SyncEdits()
   local list = page.list
   for i, row in ipairs(list.rows) do
     local entry = list.data[i + list.offset]
     local plan = entry and entry.plan
-    row.want:SetShown(plan ~= nil)
-    row.max:SetShown(plan ~= nil and plan.status ~= "notlisted")
+    row.divider:SetShown(entry ~= nil and entry.divider == true)
+    row.keep:SetShown(plan ~= nil)
+    row.restock:SetShown(plan ~= nil)
+    row.max:SetShown(plan ~= nil and plan.restock and plan.status ~= "notlisted")
     -- a box being typed in keeps its item, so scrolling never moves the edit to another item
-    if plan and not row.want:HasFocus() then
-      row.want.key, row.want.shown = plan.key, tostring(plan.want)
-      row.want:SetText(row.want.shown)
+    if plan and not row.keep:HasFocus() then
+      row.keep.key, row.keep.shown = plan.key, KeepText(plan.keep)
+      row.keep:SetText(row.keep.shown)
+    end
+    if plan then
+      row.restock.key = plan.key
+      row.restock:SetChecked(plan.restock)
+      row.restock:SetEnabled(plan.keep ~= S.ALL)   -- Keep All is never restocked
     end
     if plan and not row.max:HasFocus() then
       row.max.key, row.max.shown = plan.key, plan.max and ns.MoneyText(plan.max) or ""
@@ -130,9 +161,9 @@ local function SyncEdits()
   end
 end
 
-local function SaveWant(box)
-  local want = tonumber(box:GetText())
-  if box.key and want and want >= 0 then S.SetWant(box.key, math.floor(want)) end
+local function SaveKeep(box)
+  local keep = S.ParseKeep(box:GetText())
+  if box.key and keep then S.SetKeep(box.key, keep) end
   ns.RefreshUI()
 end
 
@@ -146,13 +177,18 @@ local function SaveMax(box)
   ns.RefreshUI()
 end
 
-local function CellEdit(row, column, onSave)
-  local w = ns.widgets
+-- Where a column starts across the row
+local function ColumnX(column)
   local x = 8
   for c = 1, column - 1 do x = x + COLUMNS[c][2] end
+  return x
+end
+
+local function CellEdit(row, column, onSave)
+  local w = ns.widgets
   local box = w.MakeEdit(row, COLUMNS[column][2] - 16)
   box:SetHeight(16)
-  box:SetPoint("RIGHT", row, "LEFT", x + COLUMNS[column][2] - 8, 0)
+  box:SetPoint("RIGHT", row, "LEFT", ColumnX(column) + COLUMNS[column][2] - 8, 0)
   box:SetJustifyH("RIGHT")
   box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   box:SetScript("OnEscapePressed", function(self)
@@ -170,6 +206,24 @@ local function CellEdit(row, column, onSave)
   return box
 end
 
+local function RestockBox(row)
+  local box = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+  box:SetSize(20, 20)
+  box:SetPoint("CENTER", row, "LEFT", ColumnX(RESTOCK_COL) + (COLUMNS[RESTOCK_COL][2] - 8) / 2, 0)
+  box:SetScript("OnClick", function(self)
+    S.SetRestock(self.key, self:GetChecked() and true or false)
+    ns.RefreshUI()
+  end)
+  return box
+end
+
+local function DividerText(row)
+  local text = ns.widgets.MakeText(row, "GameFontDisableSmall")
+  text:SetPoint("LEFT", 8, 0)
+  text:SetText(DIVIDER)
+  return text
+end
+
 local function AddItem(key)
   if not key then return end
   S.Add(key)
@@ -185,10 +239,16 @@ end
 
 function View.Refresh()
   local plans = S.Plans()
-  local entries = {}
-  for i, plan in ipairs(plans) do entries[i] = Entry(plan) end
-  page.list:SetData(entries, ns.widgets.EmptyText("Your shopping list is empty.",
-    "Add the items you keep on you, set how many you want, and buy the shortfall here."))
+  local entries, divided = {}, false
+  for _, plan in ipairs(plans) do   -- Restock-on plans come first
+    if not plan.restock and not divided then
+      entries[#entries + 1] = DividerEntry()
+      divided = true
+    end
+    entries[#entries + 1] = Entry(plan)
+  end
+  page.list:SetData(entries, ns.widgets.EmptyText("Your shopping and keep list is empty.",
+    "Add the items you keep on you, set how many to keep, and buy the shortfall here."))
   page.note:SetText(GREY .. "·  Have counts your bags and bank  ·  " .. PricesAge(plans) .. "|r")
   page.footer:SetText(Footer(plans))
   local nextPlan = S.Next(plans)
@@ -205,7 +265,7 @@ function View.Build(parent)
 
   local title = w.MakeText(page, "GameFontNormal")
   title:SetPoint("TOPLEFT", 8, TITLE_Y)
-  title:SetText("Base loadout")
+  title:SetText("Shopping and keep list")
   page.note = w.MakeText(page, "GameFontHighlightSmall")
   page.note:SetPoint("LEFT", title, "RIGHT", 8, 0)
   local scan = w.MakeButton(page, "Scan list", 90)
@@ -222,12 +282,15 @@ function View.Build(parent)
   page.list:SetHeight(w.ListHeight(ROWS))
   page.list:SetColumns(COLUMNS)
   page.list.onRightClick = function(entry)
+    if entry.divider then return end
     S.Remove(entry.id)
     ns.RefreshUI()
   end
   for _, row in ipairs(page.list.rows) do
-    row.want = CellEdit(row, WANT_COL, SaveWant)
+    row.keep = CellEdit(row, KEEP_COL, SaveKeep)
+    row.restock = RestockBox(row)
     row.max = CellEdit(row, MAX_COL, SaveMax)
+    row.divider = DividerText(row)
   end
   local refresh = page.list.Refresh   -- scrolling redraws the rows, so the boxes follow
   function page.list.Refresh(list)
