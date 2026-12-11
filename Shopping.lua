@@ -51,11 +51,27 @@ function Shopping.Total(plans)
   return items, cost
 end
 
--- Units in your bags and bank, plus those bought this visit, which wait in the mailbox. A
--- suffixed item counts every suffix: the game counts by item ID.
-local function Have(key)
+-- Units in your bags and bank. A suffixed item counts every suffix: the game counts by item ID.
+local function Count(key)
   local count = (C_Item and C_Item.GetItemCount) or GetItemCount   -- newer clients keep it only in C_Item
-  return (count(ns.BaseID(key), true) or 0) + (ns.session.bought[key] or 0)
+  return count(ns.BaseID(key), true) or 0
+end
+
+-- Purchases wait in the mailbox, so after one the bags and bank should reach this count:
+-- [price key] = units. Kept until they do, for this game session only.
+local expected = {}
+
+-- Have: the bags and bank, or the count expected once bought units arrive, whichever is more
+local function Have(key)
+  local count = Count(key)
+  if expected[key] and count < expected[key] then return expected[key] end
+  expected[key] = nil
+  return count
+end
+
+-- Every purchase through MarketWall (ns.AddPosition); only listed items are tracked
+function Shopping.Bought(key, qty)
+  if ns.R().shopping[key] then expected[key] = Have(key) + qty end
 end
 
 -- The list in the order it was added, each item's plan with its key, want, have and max. The

@@ -241,15 +241,18 @@ into the box under the list, or by typing its name. Right-click a row to remove 
 is saved with your watchlist, so it is kept per realm and faction like the rest of the
 auction house history.
 
-- **Want** is how many you keep. **Have** counts your bags and bank, plus what you bought
-  this visit, which waits in your mailbox. For random-suffix gear ("of the Bear") Have counts
-  every suffix of the item, since the game counts by item ID. **To buy** is the gap.
-- **Max each** starts 25% over the item's wall price; type your own, or clear the box to go
-  back to that. A purchase never pays more than this for a unit. An item with no wall and no
-  max says **Set a max** and is skipped.
-- **Cheapest each** and **Cost** come from live listings: Cost is To buy units at the
-  cheapest levels at or under your max. Status says **Stocked**, **Next**, **Only N under
-  max**, **Not scanned**, or **Not on the AH** when a search found none listed.
+- **Want** is how many you keep. **Have** counts your bags and bank. Units you buy wait in
+  your mailbox, so Have counts them as arrived until your bags and bank reach that count;
+  MarketWall remembers this until you log out. For random-suffix gear ("of the Bear") Have
+  counts every suffix of the item, since the game counts by item ID. **To buy** is the gap.
+- **Max each** starts 25% over the item's wall price and follows it; type your own, or clear
+  the box to go back to that. Buy next buys only units listed at or under it, and cancels when
+  the game's quoted price each, an average over the purchase, comes out over it. An item with
+  no wall and no max says **Set a max** and is skipped.
+- **Cheapest each** and **Cost** come from live listings, or the last full scan until you
+  search: Cost is To buy units at the cheapest levels at or under your max. Status says
+  **Stocked**, **Next**, **Only N under max**, **Not scanned**, or **Not on the AH** when a
+  search found none listed.
 - **Scan list** loads live listings for every item still short.
 - **Buy next** takes the first item still short that has units under its max, gets the game's
   price quote and asks you to confirm, the same as Buy on an item page: a commodity's

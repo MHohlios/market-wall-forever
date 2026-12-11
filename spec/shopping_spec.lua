@@ -132,7 +132,24 @@ describe("the Shopping tab", function()
     assert.is_false(ns.HasPendingPurchase())
   end)
 
-  it("saves a Want typed before the list scrolls to the item it was typed for", function()
+  it("says which items are short but not scanned, and when prices come from the full scan", function()
+    local page = ns.ShoppingView.Build(CreateFrame("Frame"))
+    local function Keep(region) function region:SetText(text) self.text = text end end
+    Keep(page.buy)
+    Keep(page.footer)
+    Keep(page.note)
+    Want(1, 5, 100, 1)
+    page:Refresh()
+    assert.equal("Buy next: 5 × item:1", page.buy.text)
+    assert.equal("1 item not scanned yet", addon.Plain(page.footer.text))
+    assert.matches("prices not scanned yet", addon.Plain(page.note.text))
+    ns.ladders[1] = Held({ { 90, 9 } }, "scan")
+    page:Refresh()
+    assert.matches("prices partly from the full scan", addon.Plain(page.note.text))
+  end)
+
+  -- A page whose first row's edit boxes keep focus and text as the game's do
+  local function EditPage()
     local create = _G.CreateFrame
     _G.CreateFrame = function(...)
       local frame = create(...)
@@ -140,20 +157,43 @@ describe("the Shopping tab", function()
       return frame
     end
     local page = ns.ShoppingView.Build(CreateFrame("Frame"))
-    local box = page.list.rows[1].want
-    function box:HasFocus() return self.focus end
-    function box:SetText(text) self.text = text end
-    function box:GetText() return self.text end
-    box.focus, box.cancelled = false, false   -- the stub frame answers any unset field with a function
-    for i = 1, 14 do Want(i, 1, 100, i) end
-    page:Refresh()
-    box.focus, box.text = true, "77"
-    page.list.offset = 3   -- as the mouse wheel scrolls it
-    page.list:Refresh()
+    _G.CreateFrame = create
+    for _, box in ipairs({ page.list.rows[1].want, page.list.rows[1].max }) do
+      function box:HasFocus() return self.focus end
+      function box:SetText(text) self.text = text end
+      function box:GetText() return self.text end
+      box.focus, box.cancelled = false, false   -- the stub frame answers any unset field with a function
+    end
+    return page, page.list.rows[1]
+  end
+
+  local function Leave(box)
     box.focus = false
     box.scripts.OnEditFocusLost(box)
-    _G.CreateFrame = create
+  end
+
+  it("saves a Want typed before the list scrolls to the item it was typed for", function()
+    local page, row = EditPage()
+    for i = 1, 14 do Want(i, 1, 100, i) end
+    page:Refresh()
+    row.want.focus, row.want.text = true, "77"
+    page.list.offset = 3   -- as the mouse wheel scrolls it
+    page.list:Refresh()
+    Leave(row.want)
     assert.same({ 77, 1 }, { ns.R().shopping[1].want, ns.R().shopping[4].want })
+  end)
+
+  it("keeps a default Max each following the wall when its box is only clicked into", function()
+    local page, row = EditPage()
+    Want(1, 5, nil, 1)
+    ns.R().days[1] = { [ns.Today()] = { 1000 } }
+    page:Refresh()
+    row.max.focus = true
+    Leave(row.max)
+    assert.is_nil(ns.R().shopping[1].max)
+    row.max.focus, row.max.text = true, "9s"
+    Leave(row.max)
+    assert.equal(900, ns.R().shopping[1].max)
   end)
 
   it("ignores an edit to an item removed while it was typed", function()
@@ -182,6 +222,47 @@ describe("the Shopping tab", function()
     fire("COMMODITY_PURCHASE_SUCCEEDED")
     ns.Shopping.BuyNext()
     assert.same({ { 1, 20 }, { 2, 5 } }, started)
+  end)
+
+  it("counts bought units until they arrive, across auction house visits", function()
+    Want(1, 20, 15, 1)
+    have[1] = 6
+    ns.ladders[1] = Held({ { 12, 40 } })
+    Want(2, 5, 30, 2)
+    ns.ladders[2] = Held({ { 25, 40 } })
+    ns.Shopping.BuyNext()
+    fire("COMMODITY_PRICE_UPDATED", 12, 14 * 12)
+    fire("COMMODITY_PURCHASE_SUCCEEDED")
+    fire("AUCTION_HOUSE_CLOSED")
+    ns.ahOpen = true   -- open again before collecting the mail
+    ns.Shopping.BuyNext()
+    assert.same({ { 1, 14 }, { 2, 5 } }, started)
+    have[1] = 20   -- the mail is collected
+    assert.equal(0, ns.Shopping.Plans()[1].toBuy)
+    have[1] = 12   -- and some used since
+    assert.equal(8, ns.Shopping.Plans()[1].toBuy)
+  end)
+
+  it("never bids twice on the gear auction just bought before the rescan", function()
+    local frames
+    ns, fire, frames = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    ns.ahOpen = true
+    local bids = {}
+    _G.C_AuctionHouse.PlaceBid = function(id) bids[#bids + 1] = id end
+    Want(7, 2, 150, 1)
+    ns.ladders[7] = Held({ { 140, 1 }, { 150, 1 } }, "item")
+    ns.ladders[7].auctions = { { id = 70, price = 140 }, { id = 71, price = 150 } }
+    local before = #frames
+    ns.Shopping.BuyNext()
+    local confirm   -- the dialog's first button
+    for i = before + 1, #frames do
+      if frames[i].scripts.OnClick then confirm = frames[i] break end
+    end
+    confirm.scripts.OnClick()
+    ns.Shopping.BuyNext()
+    confirm.scripts.OnClick()
+    assert.same({ 70, 71 }, bids)
   end)
 
   it("skips items not on the auction house and items without a max", function()

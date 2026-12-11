@@ -227,8 +227,7 @@ function ns.ColorName(key)
   return name
 end
 
--- This auction house visit's purchases. bought: [price key] = units, still in the mailbox.
-ns.session = { qty = 0, cost = 0, resale = 0, buys = 0, bought = {} }
+ns.session = { qty = 0, cost = 0, resale = 0, buys = 0 }
 
 local function SessionSummary()
   local s = ns.session
@@ -239,7 +238,7 @@ local function SessionSummary()
     end
     Print(text)
   end
-  ns.session = { qty = 0, cost = 0, resale = 0, buys = 0, bought = {} }
+  ns.session = { qty = 0, cost = 0, resale = 0, buys = 0 }
 end
 
 function ns.Realm()

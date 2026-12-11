@@ -190,6 +190,8 @@ function ns.BuyUnder(id, limit, maxUnits)
     d.confirm:SetScript("OnClick", function()
       if pending and pending.kind == "item" then
         C_AuctionHouse.PlaceBid(pending.auctionID, pending.maxTotal)
+        -- until the rescan reads the listings again, another press must not bid on this auction
+        if held.auctions[1] == auction then table.remove(held.auctions, 1) end
         ns.AddPosition(pending.id, pending.qty, pending.maxTotal)
         local bought = pending.id
         pending = nil

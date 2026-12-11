@@ -6,7 +6,9 @@ local View = {}
 ns.ShoppingView = View
 
 local ROWS = 12
-local TITLE_Y, LIST_TOP = -52, -68   -- from the page's top, which sits under the status line
+-- From the page's top, which sits under the status line. Scan list starts 2 px under the
+-- Full scan button, which ends 49 px down the page.
+local TITLE_Y, SCAN_TOP, LIST_TOP = -56, -51, -74
 local LABEL, GAIN, WARN, GREY = ns.COLOR.LABEL, ns.COLOR.GAIN, ns.COLOR.WARN, ns.COLOR.GREY
 local DASH = GREY .. "—|r"
 local NEXT_TINT = { 1, 0.82, 0, 0.12 }
@@ -57,7 +59,6 @@ local function Entry(plan)
     },
   }
 end
-View.Entry = Entry   -- for specs
 
 -- The next purchase on the button: "Buy next: 14 × Light Feather". An item that is not a
 -- commodity buys one auction a press.
@@ -69,22 +70,44 @@ local function BuyNextText(plan)
   return string.format("Buy next: %d × %s", units, ns.Name(plan.key))
 end
 
--- The oldest live listings on the list, as "prices live, 3 min ago"
+-- How old the list's oldest prices are, as "prices live, 3 min ago", and whether any come
+-- from a full scan rather than a live search
 local function PricesAge(plans)
-  local oldest
+  local oldest, fromFullScan
   for _, plan in ipairs(plans) do
     local held = ns.ladders[plan.key]
-    if held and held.kind ~= "scan" and (not oldest or held.t < oldest) then oldest = held.t end
+    if held then
+      if not oldest or held.t < oldest then oldest = held.t end
+      fromFullScan = fromFullScan or held.kind == "scan"
+    end
   end
-  return oldest and ("prices live, " .. ns.Ago(oldest)) or "prices not scanned yet"
+  if not oldest then return "prices not scanned yet" end
+  return (fromFullScan and "prices partly from the full scan, " or "prices live, ") .. ns.Ago(oldest)
 end
 
+local function Count(n)
+  return n .. " item" .. (n == 1 and "" or "s")
+end
+
+-- What Buy next has left: the items priced within max and their cost, then the items short
+-- whose listings were never searched
 local function Footer(plans)
   if #plans == 0 then return "" end
   local items, cost = S.Total(plans)
-  if items == 0 then return GREY .. "Nothing to buy within your max.|r" end
-  return string.format("To buy: %s%d item%s, about %s|r %sat the cheapest prices within your max|r",
-    ns.COLOR.VALUE, items, items == 1 and "" or "s", ns.Money(cost), GREY)
+  local unscanned = 0
+  for _, plan in ipairs(plans) do
+    if plan.status == "unscanned" then unscanned = unscanned + 1 end
+  end
+  local parts = {}
+  if items > 0 then
+    parts[1] = string.format("To buy: %s%s, about %s|r %sat the cheapest prices within your max|r",
+      ns.COLOR.VALUE, Count(items), ns.Money(cost), GREY)
+  end
+  if unscanned > 0 then
+    parts[#parts + 1] = WARN .. Count(unscanned) .. " not scanned yet|r"
+  end
+  if #parts == 0 then return GREY .. "Nothing to buy within your max.|r" end
+  return table.concat(parts, GREY .. " · |r")
 end
 
 -- The edit boxes show their row's Want and Max each, unless you are typing in one
@@ -97,12 +120,12 @@ local function SyncEdits()
     row.max:SetShown(plan ~= nil and plan.status ~= "notlisted")
     -- a box being typed in keeps its item, so scrolling never moves the edit to another item
     if plan and not row.want:HasFocus() then
-      row.want.key = plan.key
-      row.want:SetText(tostring(plan.want))
+      row.want.key, row.want.shown = plan.key, tostring(plan.want)
+      row.want:SetText(row.want.shown)
     end
     if plan and not row.max:HasFocus() then
-      row.max.key = plan.key
-      row.max:SetText(plan.max and ns.MoneyText(plan.max) or "")
+      row.max.key, row.max.shown = plan.key, plan.max and ns.MoneyText(plan.max) or ""
+      row.max:SetText(row.max.shown)
     end
   end
 end
@@ -113,11 +136,13 @@ local function SaveWant(box)
   ns.RefreshUI()
 end
 
--- An empty box goes back to 25% over the wall
+-- An empty box goes back to 25% over the wall. Text left as shown saves nothing, so a default
+-- max keeps following the wall.
 local function SaveMax(box)
   local text = strtrim(box:GetText())
   local max = ns.ParseMoney(text)
-  if box.key and (text == "" or (max and max > 0)) then S.SetMax(box.key, max) end
+  local changed = text ~= box.shown
+  if changed and box.key and (text == "" or (max and max > 0)) then S.SetMax(box.key, max) end
   ns.RefreshUI()
 end
 
@@ -184,7 +209,7 @@ function View.Build(parent)
   page.note = w.MakeText(page, "GameFontHighlightSmall")
   page.note:SetPoint("LEFT", title, "RIGHT", 8, 0)
   local scan = w.MakeButton(page, "Scan list", 90)
-  scan:SetPoint("RIGHT", page, "TOPRIGHT", -8, TITLE_Y - 6)
+  scan:SetPoint("TOPRIGHT", -8, SCAN_TOP)
   scan:SetScript("OnClick", S.ScanList)
   scan:SetScript("OnEnter", function(self)
     w.ShowTip(self, "Scan list", "Loads live listings for every item still short.")
