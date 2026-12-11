@@ -85,21 +85,27 @@ end
 local function Plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
 
 -- The large stats in order: each returns its label and its value, nil when it has no value
+local function Now(f)
+  if f.live then return "Now", ns.Money(f.live) end
+  if f.last then return DaysAgo(f.lastDay), ns.Money(f.last) end
+end
+
+local function Median(f)
+  if f.stats.n > 0 then return "Median", ns.Money(f.stats.median) end
+end
+
+local function WeekTrend(f)
+  if f.week and f.week.trend then return "7-day trend", PV.TrendText(f.week.trend) end
+end
+
 local STATS = {
-  function(f)
-    if f.live then return "Now", ns.Money(f.live) end
-    if f.last then return DaysAgo(f.lastDay), ns.Money(f.last) end
-  end,
+  Now,
   -- compact, so a gold range fits
   function(f)
     if f.stats.n > 0 then return "Normal range", ns.MoneyShort(f.stats.p25) .. " – " .. ns.MoneyShort(f.stats.p75) end
   end,
-  function(f)
-    if f.stats.n > 0 then return "Median", ns.Money(f.stats.median) end
-  end,
-  function(f)
-    if f.week and f.week.trend then return "7-day trend", PV.TrendText(f.week.trend) end
-  end,
+  Median,
+  WeekTrend,
   function(f)
     local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(ns.BaseID(f.id)))
     if vendor and vendor > 0 then return "Vendor", ns.Money(vendor) end
@@ -114,10 +120,14 @@ local STATS = {
   end,
 }
 
--- The large stats that have a value: { label, value }, in a fixed order
-function PV.Stats(facts)
+-- The one-line stats: the chart's band already draws the normal range
+local LINE_STATS = { Now, Median, WeekTrend }
+
+-- The stats that have a value: { label, value }, in a fixed order; all the large stats, or the
+-- ones in `which`
+function PV.Stats(facts, which)
   local out = {}
-  for _, stat in ipairs(STATS) do
+  for _, stat in ipairs(which or STATS) do
     local label, value = stat(facts)
     if label then out[#out + 1] = { label = label, value = value } end
   end
@@ -264,7 +274,7 @@ function PV.CreateView(parent, layout)
     -- the range switch reaches back past the snapshots into the daily and weekly history
     local facts = PV.Facts(self.id, time(), layout.ranges and self.range)
     if layout.statsLine then
-      LineStats(self.statsLine, PV.Stats(facts), statsWidth)
+      LineStats(self.statsLine, PV.Stats(facts, LINE_STATS), statsWidth)
       Arrange(self, false, 0)
     else
       local flag = ns.LowDataText(ns.DaysOfData(self.id))
