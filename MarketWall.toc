@@ -15,6 +15,7 @@ Bait.lua
 Data.lua
 Scan.lua
 Buy.lua
+Shopping.lua
 Disenchant.lua
 Record.lua
 Creatures.lua
@@ -39,6 +40,7 @@ MobsView.lua
 LedgerView.lua
 SessionsView.lua
 CraftingView.lua
+ShoppingView.lua
 Search.lua
 Minimap.lua
 SessionTracker.lua

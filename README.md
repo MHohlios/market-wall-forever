@@ -18,6 +18,8 @@ A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
   items, as Auctionator does) or matches a bait price. "No reliable price" holds items your scans
   have never priced, and items with no vendor price whose auction house price nets nothing
   after the cut and deposit.
+- **Shopping**: one list of items you keep on you with how many you want, and a button that
+  buys the shortfall within your max price. See below.
 - **Vendor marks**: while a merchant window is open, bag items the vendor pays most for (by
   the Sell page's rule) get a gold border and a coin, in Baganator's bags or the game's own.
   Items never priced and items with no vendor price stay unmarked. Nothing is sold for you.
@@ -230,6 +232,36 @@ exactly what the button does.
 
 Press the key yourself. Turbo keys, auto-clickers and macro software can get your
 account banned. MarketWall never searches or buys on its own.
+
+## Shopping list
+
+The **Shopping** tab keeps one list, your base loadout: each item with how many you want on
+hand, such as 20 Light Feathers. Add an item by shift-clicking it from your bags or a link
+into the box under the list, or by typing its name. Right-click a row to remove it. The list
+is saved with your watchlist, so it is kept per realm and faction like the rest of the
+auction house history.
+
+- **Want** is how many you keep. **Have** counts your bags and bank. Units you buy wait in
+  your mailbox, so Have counts them as arrived until your bags and bank reach that count;
+  MarketWall remembers this until you log out. For random-suffix gear ("of the Bear") Have
+  counts every suffix of the item, since the game counts by item ID. **To buy** is the gap.
+- **Max each** starts 25% over the item's wall price and follows it; type your own, or clear
+  the box to go back to that. Buy next buys only units listed at or under it, and cancels when
+  the game's quoted price each, an average over the purchase, comes out over it. An item with
+  no wall and no max says **Set a max** and is skipped.
+- **Cheapest each** and **Cost** come from live listings, or the last full scan until you
+  search: Cost is To buy units at the cheapest levels at or under your max. Status says
+  **Stocked**, **Next**, **Only N under max**, **Not scanned**, or **Not on the AH** when a
+  search found none listed.
+- **Scan list** loads live listings for every item still short.
+- **Buy next** takes the first item still short that has units under its max, gets the game's
+  price quote and asks you to confirm, the same as Buy on an item page: a commodity's
+  shortfall in one purchase, gear one auction a press. Listings older than two minutes are
+  searched again first. Press it again for the next item. The footer counts the items left to
+  buy and what they cost within your max.
+
+The tab added `Shopping.lua` and `ShoppingView.lua`, so restart the game once after updating
+to it.
 
 ## Development
 

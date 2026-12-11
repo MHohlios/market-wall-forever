@@ -521,6 +521,7 @@ function ns.AddPosition(id, qty, cost)
   session.buys = session.buys + 1
   session.qty = session.qty + qty
   session.cost = session.cost + cost
+  ns.Shopping.Bought(id, qty)
   local entry = r.watch[id]
   local sell = (entry and entry.sell) or (entry and entry.cur and entry.cur.w)
   if sell then session.resale = session.resale + qty * sell * (1 - ns.Cfg("ahCut")) end

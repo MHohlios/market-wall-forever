@@ -110,7 +110,8 @@ buyer:SetScript("OnEvent", function(_, event, unitPrice, totalPrice)
       pending.onQuote(unitPrice, totalPrice)
       return
     end
-    if not totalPrice or totalPrice > pending.maxTotal then
+    local overLimit = pending.unitLimit and unitPrice and unitPrice >= pending.unitLimit
+    if not totalPrice or totalPrice > pending.maxTotal or overLimit then
       EndUnbought("The price moved before the purchase. Nothing was bought.")
       return
     end
@@ -149,8 +150,9 @@ function ns.StartCommodityPurchase(id, qty, maxTotal, onQuote, onEnd)
   return pending
 end
 
--- Buy every unit priced under limit. Needs listings scanned within the last two minutes.
-function ns.BuyUnder(id, limit)
+-- Buy every unit priced under limit, or the maxUnits cheapest of them when given. An item that
+-- is not a commodity buys one auction per call. Needs listings scanned within the last two minutes.
+function ns.BuyUnder(id, limit, maxUnits)
   local blocked = ns.TradeBlocked()
   if blocked then ns.Print(blocked) return end
   if pending then ns.Print("A purchase is already waiting for confirmation.") return end
@@ -163,13 +165,14 @@ function ns.BuyUnder(id, limit)
   if not limit then ns.Print("Set a buy price first.") return end
 
   if held.kind == "commodity" then
-    local units, cost = W.UnitsUnder(held.ladder, limit)
+    local units, cost = W.UnitsUnder(held.ladder, limit, maxUnits)
     if units == 0 then ns.Print("Nothing is listed under " .. ns.Money(limit) .. ".") return end
     if GetMoney() < cost then
       ns.Print("Not enough gold: that costs " .. ns.Money(cost) .. ".")
       return
     end
-    ns.StartCommodityPurchase(id, units, cost)
+    local purchase = ns.StartCommodityPurchase(id, units, cost)
+    if purchase then purchase.unitLimit = limit end   -- the quote's unit price must stay under limit too
   elseif held.kind == "item" then
     local auction = held.auctions and held.auctions[1]
     if not auction or auction.price >= limit then
@@ -187,6 +190,8 @@ function ns.BuyUnder(id, limit)
     d.confirm:SetScript("OnClick", function()
       if pending and pending.kind == "item" then
         C_AuctionHouse.PlaceBid(pending.auctionID, pending.maxTotal)
+        -- until the rescan reads the listings again, another press must not bid on this auction
+        if held.auctions[1] == auction then table.remove(held.auctions, 1) end
         ns.AddPosition(pending.id, pending.qty, pending.maxTotal)
         local bought = pending.id
         pending = nil

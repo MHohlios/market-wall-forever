@@ -30,18 +30,17 @@ function W.Compute(ladder, total, share, minUnits)
   return ladder[#ladder].p, ladder[1].p
 end
 
--- Units priced strictly below limit, and what they cost in total
-function W.UnitsUnder(ladder, limit)
+-- Units priced strictly below limit, cheapest first and at most maxUnits of them when given,
+-- and what they cost in total
+function W.UnitsUnder(ladder, limit, maxUnits)
   local units, cost = 0, 0
   if not ladder or not limit then return 0, 0 end
   for i = 1, #ladder do
     local tier = ladder[i]
-    if tier.p < limit then
-      units = units + tier.q
-      cost = cost + tier.q * tier.p
-    else
-      break
-    end
+    if tier.p >= limit or (maxUnits and units >= maxUnits) then break end
+    local take = maxUnits and math.min(tier.q, maxUnits - units) or tier.q
+    units = units + take
+    cost = cost + take * tier.p
   end
   return units, cost
 end
