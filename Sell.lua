@@ -29,7 +29,8 @@ local WARNINGS_GAP = 4
 local RIGHT_WIDTH = WIDTH - RIGHT_X
 -- The right panel, top to bottom: the Price history title, the chart's view, the Lowest listings
 -- title, the listings and a hint under them
-local TITLE_HEIGHT, VIEW_HEIGHT, LISTINGS_TITLE_HEIGHT, HINT_HEIGHT = 14, 130, 22, 14
+local TITLE_HEIGHT, LISTINGS_TITLE_HEIGHT, HINT_HEIGHT = 14, 20, 12
+local CHART_HEIGHT, VIEW_HEIGHT = 110, 136   -- the view holds the chart, then its stats line
 local LIST_ROWS = 5
 
 local AUCTION_COLUMNS = {
@@ -555,7 +556,7 @@ local function BuildListings(w)
   Label(r, "Price history", 8, -4)
   local function BesideTitle(switch) switch:SetPoint("RIGHT", r, "TOPRIGHT", -8, -TITLE_HEIGHT / 2 - 2) end
   page.view = PV.CreateView(r, {
-    width = RIGHT_WIDTH - 12, height = VIEW_HEIGHT, ranges = true, placeRanges = BesideTitle, statsLine = true,
+    width = RIGHT_WIDTH - 12, chartHeight = CHART_HEIGHT, ranges = true, placeRanges = BesideTitle, statsLine = true,
   })
   page.view:SetPoint("TOPLEFT", 4, -TITLE_HEIGHT)
 
@@ -569,7 +570,7 @@ local function BuildListings(w)
   local refresh = w.MakeButton(r, "", 26)
   page.refresh = refresh
   refresh:SetHeight(20)
-  refresh:SetPoint("TOPRIGHT", -4, top - 1)
+  refresh:SetPoint("TOPRIGHT", -4, top)
   local icon = refresh:CreateTexture(nil, "OVERLAY")
   icon:SetTexture("Interface\\Buttons\\UI-RefreshButton")
   icon:SetSize(14, 14)

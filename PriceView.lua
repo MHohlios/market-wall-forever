@@ -141,6 +141,7 @@ end
 local GUTTER = 66                   -- the chart's price labels, left of it
 local AXIS_HEIGHT = 22              -- the chart's date labels, under it
 local FLAG_HEIGHT, STAT_HEIGHT, STAT_GAP, LINE_HEIGHT = 16, 34, 18, 16
+local LINE_GAP = 4                  -- between the chart and a stats line, with no date labels
 
 -- Lays the stats out left to right in container, starting a new row when one would pass width.
 -- cells grows to hold them; the unused ones hide. Returns the number of rows.
@@ -185,7 +186,8 @@ end
 -- layout: width; chartHeight for a fixed chart, the view's height then following the stats, or
 -- height for a fixed view whose chart takes what the stats leave; ranges (true adds the range
 -- switch); placeRanges(switch), to anchor the switch outside the view rather than over the chart;
--- statsLine (true puts the stats on one line, as many as fit, in place of the rows and range line)
+-- statsLine (true, for tight space: the stats on one line, as many as fit, in place of the rows
+-- and range line, with no date labels or low-data flag, so the chart keeps its height)
 function PV.CreateView(parent, layout)
   local w = ns.widgets
   local view = CreateFrame("Frame", nil, parent)
@@ -224,7 +226,11 @@ function PV.CreateView(parent, layout)
   view.rangeLine = w.MakeText(view, "GameFontHighlightSmall")
   view.rangeLine:SetWidth(statsWidth)
   view.rangeLine:SetWordWrap(false)
+  local axisHeight = AXIS_HEIGHT
   if layout.statsLine then
+    view.chart.xFirst:Hide()
+    view.chart.xLast:Hide()
+    axisHeight = LINE_GAP
     -- no width of its own, so its string width measures the whole line
     view.statsLine = w.MakeText(view, "GameFontHighlightSmall")
     view.statsLine:SetPoint("TOPLEFT", view.rangeLine)
@@ -237,10 +243,10 @@ function PV.CreateView(parent, layout)
 
   -- Stack the chart, the low-data flag, the stats rows and the range line from the top
   local function Arrange(self, flagShown, rows)
-    local below = AXIS_HEIGHT + (flagShown and FLAG_HEIGHT or 0) + rows * STAT_HEIGHT + LINE_HEIGHT
+    local below = axisHeight + (flagShown and FLAG_HEIGHT or 0) + rows * STAT_HEIGHT + LINE_HEIGHT
     local chartHeight = layout.chartHeight or (layout.height + chartTop - below)
     self.chart:SetHeight(chartHeight)
-    local y = chartTop - chartHeight - AXIS_HEIGHT
+    local y = chartTop - chartHeight - axisHeight
     self.flag:ClearAllPoints()
     self.flag:SetPoint("TOPLEFT", 0, y)
     if flagShown then y = y - FLAG_HEIGHT end
@@ -251,18 +257,18 @@ function PV.CreateView(parent, layout)
     self.rangeLine:SetPoint("TOPLEFT", GUTTER, y)
     if not layout.height then self:SetHeight(-y + LINE_HEIGHT) end
   end
-  Arrange(view, false, 1)
+  Arrange(view, false, layout.statsLine and 0 or 1)
 
   function view:Redraw()
     if not self.id then return end
     -- the range switch reaches back past the snapshots into the daily and weekly history
     local facts = PV.Facts(self.id, time(), layout.ranges and self.range)
-    local flag = ns.LowDataText(ns.DaysOfData(self.id))
-    self.flag:SetText(flag and WARN .. flag .. "|r" or "")
     if layout.statsLine then
       LineStats(self.statsLine, PV.Stats(facts), statsWidth)
-      Arrange(self, flag ~= nil, 0)
+      Arrange(self, false, 0)
     else
+      local flag = ns.LowDataText(ns.DaysOfData(self.id))
+      self.flag:SetText(flag and WARN .. flag .. "|r" or "")
       self.rangeLine:SetText(PV.RangeLine(facts) or "")
       Arrange(self, flag ~= nil, PlaceStats(self.stats, self.cells, PV.Stats(facts), statsWidth))
     end
