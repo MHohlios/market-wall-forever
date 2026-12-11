@@ -170,9 +170,22 @@ local function PlaceStats(container, cells, stats, width)
   return #stats > 0 and row + 1 or 0
 end
 
+-- Sets line to the stats as "Label value" side by side, as many as fit in width
+local function LineStats(line, stats, width)
+  local text = ""
+  for _, stat in ipairs(stats) do
+    local longer = (text == "" and "" or text .. "    ") .. LABEL .. stat.label .. "|r " .. stat.value
+    line:SetText(longer)
+    if line:GetStringWidth() > width then break end
+    text = longer
+  end
+  line:SetText(text)
+end
+
 -- layout: width; chartHeight for a fixed chart, the view's height then following the stats, or
 -- height for a fixed view whose chart takes what the stats leave; ranges (true adds the range
--- switch); placeRanges(switch), to anchor the switch outside the view rather than over the chart
+-- switch); placeRanges(switch), to anchor the switch outside the view rather than over the chart;
+-- statsLine (true puts the stats on one line, as many as fit, in place of the rows and range line)
 function PV.CreateView(parent, layout)
   local w = ns.widgets
   local view = CreateFrame("Frame", nil, parent)
@@ -211,6 +224,11 @@ function PV.CreateView(parent, layout)
   view.rangeLine = w.MakeText(view, "GameFontHighlightSmall")
   view.rangeLine:SetWidth(statsWidth)
   view.rangeLine:SetWordWrap(false)
+  if layout.statsLine then
+    -- no width of its own, so its string width measures the whole line
+    view.statsLine = w.MakeText(view, "GameFontHighlightSmall")
+    view.statsLine:SetPoint("TOPLEFT", view.rangeLine)
+  end
 
   function view:SetItem(id, buy, sell)
     self.id, self.buy, self.sell = id, buy, sell
@@ -241,8 +259,13 @@ function PV.CreateView(parent, layout)
     local facts = PV.Facts(self.id, time(), layout.ranges and self.range)
     local flag = ns.LowDataText(ns.DaysOfData(self.id))
     self.flag:SetText(flag and WARN .. flag .. "|r" or "")
-    self.rangeLine:SetText(PV.RangeLine(facts) or "")
-    Arrange(self, flag ~= nil, PlaceStats(self.stats, self.cells, PV.Stats(facts), statsWidth))
+    if layout.statsLine then
+      LineStats(self.statsLine, PV.Stats(facts), statsWidth)
+      Arrange(self, flag ~= nil, 0)
+    else
+      self.rangeLine:SetText(PV.RangeLine(facts) or "")
+      Arrange(self, flag ~= nil, PlaceStats(self.stats, self.cells, PV.Stats(facts), statsWidth))
+    end
     self.chart:Draw(facts.chart or PV.InRange(facts.series, self.range.days, facts.now), self.buy, self.sell, facts.stats)
   end
 

@@ -9,8 +9,8 @@ A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
 - **Sell**: your sellable bag items as an icon grid, grouped by the best outlet for each
   (auction house, disenchant or vendor, by the same rule as mob values' Optimal, except that
   Optimal can also value a container at what it opens into), always in the order auction
-  house, vendor, disenchant, no reliable price (the first two show even when empty), with the current listings or
-  the price history beside them. The price starts at the lowest
+  house, vendor, disenchant, no reliable price (the first two show even when empty), with a short price history
+  chart beside them and, under it, the five cheapest price levels listed right now. The price starts at the lowest
   listing, skipping flagged bait. The page answers what the auction house pays after the
   cut and deposit, against a vendor, and notes anything that looks like a mistake above the
   bags. It asks Yes or No before a post only when the price is far under the low end of the
