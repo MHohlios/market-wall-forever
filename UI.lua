@@ -1162,65 +1162,64 @@ local ON_LAST_SCAN = " Applies to the last full scan right away, and can also be
 
 -- Every setting, in named groups: one rail entry each on the Settings page (SettingsPage.lua),
 -- with subtitle under the group's title. A label stays short because its group names the
--- subject; tip is the description under it, and what search reads. column and note are from
--- the earlier two-column page and no longer shown.
+-- subject; tip is the description under it, and what search reads.
 local SETTING_GROUPS = {
-  { title = "Prices and data", column = 1, subtitle = "How MarketWall reads prices, and when it trusts its data.", settings = {
-    { key = "ahCut", label = "Auction house cut", kind = "pct", note = "Used in every profit number",
+  { title = "Prices and data", subtitle = "How MarketWall reads prices, and when it trusts its data.", settings = {
+    { key = "ahCut", label = "Auction house cut", kind = "pct",
       tip = "The share of each sale the auction house keeps. Used for every profit and break-even number." },
-    { key = "wallShare", label = "Wall share", kind = "pct", note = "Supply a level needs to be the wall",
+    { key = "wallShare", label = "Wall share", kind = "pct",
       tip = "How much of an item's total supply a price level must reach, counting up from the cheapest, to be the wall. Higher ignores bigger cheap batches." },
-    { key = "minHistoryDays", label = "Days before data is reliable", kind = "int", min = 1, max = ns.cfgDefaults.baselineDays + 1, note = "Fewer days get the orange badge",
+    { key = "minHistoryDays", label = "Days before data is reliable", kind = "int", min = 1, max = ns.cfgDefaults.baselineDays + 1,
       tip = "Items with fewer days of scans than this get an orange low-data flag. It only sets the flag; nothing is hidden. 1 to " .. (ns.cfgDefaults.baselineDays + 1) .. "." },
-    { key = "minSupply", label = "Minimum supply", kind = "int", note = "Thinner markets are left out",
+    { key = "minSupply", label = "Minimum supply", kind = "int",
       tip = "Items with fewer units listed than this are left out of Snipes and Dips, because thin markets give unreliable prices. Tooltips and the Sell page call such a market thin but still use its price. Applies to Snipes and Dips from the last full scan right away, and can also be set above the Dips list. Thin labels elsewhere, mob values included, change at the next scan." },
   } },
-  { title = "Snipes and Dips", column = 1, subtitle = "Which deals the last full scan lists. Changes apply to that list right away.", settings = {
-    { key = "minSnipeProfit", label = "Minimum snipe profit", kind = "money", note = "After the cut",
+  { title = "Snipes and Dips", subtitle = "Which deals the last full scan lists. Changes apply to that list right away.", settings = {
+    { key = "minSnipeProfit", label = "Minimum snipe profit", kind = "money",
       tip = "Snipes with less total profit than this, after the cut, are left out." .. ON_LAST_SCAN },
-    { key = "minSnipeDiscount", label = "Minimum snipe discount", kind = "pct", note = "Under the normal price",
+    { key = "minSnipeDiscount", label = "Minimum snipe discount", kind = "pct",
       tip = "Snipe units must cost at least this much less than the normal price." .. ON_LAST_SCAN },
-    { key = "dipPct", label = "Dip size", kind = "pct", note = "How far the wall must fall",
+    { key = "dipPct", label = "Dip size", kind = "pct",
       tip = "How far below its normal price the wall must fall to count as a dip." .. ON_LAST_SCAN },
   } },
-  { title = "Disenchant", column = 1, subtitle = "Which disenchant deals the last full scan lists, and Salvager's bonus.", settings = {
-    { key = "minDisenchantProfit", label = "Minimum profit", kind = "money", note = "Per item, after cut and deposits",
+  { title = "Disenchant", subtitle = "Which disenchant deals the last full scan lists, and Salvager's bonus.", settings = {
+    { key = "minDisenchantProfit", label = "Minimum profit", kind = "money",
       tip = "Disenchant deals with less profit per item than this, after the cut and deposits on the materials, are left out." .. ON_LAST_SCAN },
-    { key = "minDisenchantPct", label = "Minimum profit %", kind = "pct", note = "Of the item's price",
+    { key = "minDisenchantPct", label = "Minimum profit %", kind = "pct",
       tip = "Disenchant deals must profit at least this share of their price." .. ON_LAST_SCAN },
-    { key = "salvagerMode", label = "Salvager", kind = "mode", modes = SALVAGER_MODES, note = "Count Salvager's bonus",
+    { key = "salvagerMode", label = "Salvager", kind = "mode", modes = SALVAGER_MODES,
       tip = "Count Salvager's disenchant bonus. Auto: while the buff is up. Imported once from Disenchantry, so Reset this group keeps it." },
-    { key = "salvagerBonus", label = "Salvager bonus", kind = "points", note = "Imported from Disenchantry",
+    { key = "salvagerBonus", label = "Salvager bonus", kind = "points",
       tip = "Extra materials Salvager gives, in percent. Imported once from Disenchantry, so Reset this group keeps it." },
   } },
-  { title = "Scanning and alerts", column = 2, subtitle = "When MarketWall scans, and how it tells you about deals.", settings = {
-    { key = "autoScan", label = "Daily full scan on open", kind = "bool", note = "If none has run today",
+  { title = "Scanning and alerts", subtitle = "When MarketWall scans, and how it tells you about deals.", settings = {
+    { key = "autoScan", label = "Daily full scan on open", kind = "bool",
       tip = "Start a full scan when you open the auction house, if none has run today." },
-    { key = "sound", label = "Sound on deals", kind = "bool", note = "Buys and new snipes",
+    { key = "sound", label = "Sound on deals", kind = "bool",
       tip = "Play a sound when a scan finds units under your buy price or new snipes." },
-    { key = "staleMinutes", label = "Grey out watchlist after", kind = "int", unit = "min", note = "Since its last scan",
+    { key = "staleMinutes", label = "Grey out watchlist after", kind = "int", unit = "min",
       tip = "Watchlist rows are greyed out when their last scan is older than this many minutes." },
   } },
-  { title = "Bait Detect", column = 2, subtitle = "How Bait Detect searches, which levels it flags, and how it buys.", settings = {
-    { key = "baitSearchGap", label = "Search gap", kind = "secs", unit = "s", note = "Never less than 1 second",
+  { title = "Bait Detect", subtitle = "How Bait Detect searches, which levels it flags, and how it buys.", settings = {
+    { key = "baitSearchGap", label = "Search gap", kind = "secs", unit = "s",
       tip = "Bait Detect waits at least this many seconds between searches. Never less than 1 second." },
-    { key = "baitMinUnder", label = "Minimum under the wall", kind = "pct", min = ns.Bait.MIN_UNDER, max = ns.Bait.MAX_UNDER, note = "10% to 95%",
+    { key = "baitMinUnder", label = "Minimum under the wall", kind = "pct", min = ns.Bait.MIN_UNDER, max = ns.Bait.MAX_UNDER,
       tip = "Bait Detect flags a cheapest level only when it sits at least this far under the wall. Ordinary undercutting stays close to the wall. 10% to 95%." },
-    { key = "baitConfirmPress", label = "Confirm each purchase", kind = "bool", note = "With its own button press",
-      tip = "Bait Detect confirms each purchase with its own press of the button. Untick to confirm straight after the price quote." },
+    { key = "baitConfirmPress", label = "Confirm each purchase", kind = "bool",
+      tip = "Bait Detect confirms each purchase with its own press of the button. Turn off to confirm straight after the price quote." },
   } },
-  { title = "Mob values", column = 2, subtitle = "What a mob's values count, and when they are reliable.", settings = {
-    { key = "mobDisenchant", label = "Disenchanting", kind = "mode", modes = MOB_MODES, note = "In Optimal value",
+  { title = "Mob values", subtitle = "What a mob's values count, and when they are reliable.", settings = {
+    { key = "mobDisenchant", label = "Disenchanting", kind = "mode", modes = MOB_MODES,
       tip = "Include disenchanting in a mob's Optimal value. Auto: when this character has Enchanting. On suits an enchanter alt." },
-    { key = "mobSkinning", label = "Skinning", kind = "mode", modes = MOB_MODES, note = "In Optimal value",
+    { key = "mobSkinning", label = "Skinning", kind = "mode", modes = MOB_MODES,
       tip = "Include skinning in a mob's Optimal value. Auto: when this character has Skinning." },
-    { key = "mobRareShare", label = "Rare drop threshold", kind = "pct", note = "Rarer drops are left out",
+    { key = "mobRareShare", label = "Rare drop threshold", kind = "pct",
       tip = "Drops seen in fewer kills than this count as rare, and are left out of the values without rare drops." },
-    { key = "mobMinKills", label = "Kills before reliable", kind = "int", note = "Fewer kills get the badge",
+    { key = "mobMinKills", label = "Kills before reliable", kind = "int",
       tip = "A mob's values show from its first kill with loot seen. Under this many, an orange kill count after its name flags the values as rough." },
   } },
-  { title = "Interface", column = 2, subtitle = "MarketWall's button on the minimap.", settings = {
-    { key = "minimapButton", label = "Minimap button", kind = "bool", note = "Or type /mw",
+  { title = "Interface", subtitle = "MarketWall's button on the minimap.", settings = {
+    { key = "minimapButton", label = "Minimap button", kind = "bool",
       tip = "Show the MW button on the minimap, which opens the item search window. /mw minimap does the same." },
   } },
 }

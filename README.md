@@ -170,8 +170,8 @@ The **Ledger** view sums up income, spending and net for a week or a month, for 
 character or all of them, shows each day's net gold as a bar, and lists income and
 spending by source. Gold changes it can't attribute go to Other, and gold that changed
 while MarketWall wasn't running to Unrecorded, so it always matches your gold. Settings
-has the Salvager and Salvager bonus rows under Disenchant; Reset to defaults keeps them, as
-they were imported once from Disenchantry.
+has the Salvager and Salvager bonus rows under Disenchant; Reset this group keeps them, as
+they were imported once from Disenchantry, though a row's own reset restores its default.
 
 These views added `LedgerView.lua`, `SessionsView.lua` and `SessionTracker.lua`, and the
 recording added `Ledger.lua`, `Quests.lua` and `Sessions.lua`, so restart the game once
@@ -235,7 +235,7 @@ nothing. A sound plays when a search finds units to buy.
   if no unit is over your price, otherwise it cancels and says why on the button. With
   Leave bait it also cancels unless every unit is at the bait price, since any other
   quote means the supply changed and the purchase could take the bait.
-- By default the confirm is its own press. Untick **Confirm each purchase** under Bait Detect in
+- By default the confirm is its own press. Turn off **Confirm each purchase** under Bait Detect in
   Settings to confirm right after the quote, if the game allows that without a key press.
 - Every purchase through MarketWall is logged with its time, item, units, unit price
   and total.

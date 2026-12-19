@@ -336,7 +336,6 @@ local function SearchBox(page, rail)
   box:SetTextInsets(4, 4, 0, 0)
   Fill(box, C.page)
   Border(box, C.border)
-  ns.widgets.SetPlaceholder(box, "Search settings")
   box:SetScript("OnEscapePressed", function(self)
     self:SetText("")
     self:ClearFocus()
@@ -346,6 +345,7 @@ local function SearchBox(page, rail)
     page.query = strtrim(self:GetText() or "")
     page:Layout()
   end)
+  ns.widgets.SetPlaceholder(box, "Search settings")   -- hooks OnTextChanged, so it comes after the script is set
   return box
 end
 
