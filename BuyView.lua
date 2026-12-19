@@ -38,7 +38,7 @@ local LISTING_COLUMNS = {
 }
 
 local page
-local search        -- the latest search: { text, results, waiting, failed, t }
+local search        -- the latest search: { text, results, waiting, failed, superseded, t }
 local selected      -- the picked result's price key
 local maxEach, maxEdited, typedN
 local waitingKey    -- an item whose listings load once the scanner is free
@@ -144,13 +144,18 @@ local function Search(text)
   ns.RefreshUI()
 end
 
--- The answer to the query sent last. A later update, such as the game's Browse tab sorting its
--- own results, is not ours.
+-- The answer to the query sent last. A later update answers another query, such as one from the
+-- game's Browse tab, and results added after it are that query's too.
 local function OnBrowseEvent(event, added)
   if not search then return end
-  if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" and search.waiting then
+  if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+    if not search.waiting then
+      search.superseded = true
+      return
+    end
     search.results, search.waiting, search.t = C_AuctionHouse.GetBrowseResults() or {}, false, time()
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+    if search.waiting or search.superseded then return end
     for _, result in ipairs(added or {}) do search.results[#search.results + 1] = result end
     search.t = time()
   elseif event == "AUCTION_HOUSE_BROWSE_FAILURE" and search.waiting then
@@ -359,15 +364,15 @@ local function BuildBuyLine(w, d)
   page.max = w.MakeEdit(d, 80)
   page.max:SetJustifyH("RIGHT")
   page.max:SetPoint("LEFT", atMost, "RIGHT", 10, 0)
-  -- an empty box goes back to the default; text that isn't a price changes nothing
+  -- an empty box goes back to the default; zero or text that isn't a price buys nothing
   page.max:SetScript("OnTextChanged", function(self, userInput)
     if not userInput then return end
     local text = strtrim(self:GetText())
     local copper = ns.ParseMoney(text)
     if text == "" then
       maxEdited = false
-    elseif copper and copper > 0 then
-      maxEach, maxEdited = copper, true
+    else
+      maxEach, maxEdited = copper and copper > 0 and copper or nil, true
     end
     RefreshDetail()
   end)

@@ -171,6 +171,28 @@ describe("the Buy tab", function()
       assert.equal(2, #printed)
     end)
 
+    it("keeps its results when another query's results update and grow", function()
+      ns.ahOpen = true
+      PressEnter()
+      fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+      fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")   -- the game's Browse tab searched
+      fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { Result(2592, 0, 10, 5) })
+      page:Refresh()
+      assert.same({ 14256, "9910:1199" }, { results[1].id, results[2].id, results[3] and results[3].id })
+    end)
+
+    it("buys nothing while Max each reads zero", function()
+      ns.ahOpen = true
+      local enabled
+      page.buy.SetEnabled = function(_, on) enabled = on end
+      ns.ladders[7] = { ladder = Ladder({ { 300, 2 } }), total = 2, t = os.time(), kind = "commodity" }
+      page.results.onClick({ id = 7 })
+      assert.is_true(enabled)
+      page.max.GetText = function() return "0" end
+      page.max.scripts.OnTextChanged(page.max, true)
+      assert.is_false(enabled)
+    end)
+
     it("says when nothing matches", function()
       ns.ahOpen = true
       _G.C_AuctionHouse.GetBrowseResults = function() return {} end
