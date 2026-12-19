@@ -21,6 +21,15 @@ local INNER = WIDTH - 2 * PAD
 local BACKGROUND = { 0.047, 0.051, 0.063, 0.96 }   -- the flat dark panel and its 1 px border
 local BORDER = { 0.22, 0.235, 0.29, 1 }
 
+-- Runs a callback from the game's window or the panel, so a shape MarketWall doesn't expect
+-- raises no error. The last error caught is kept in P.lastError.
+local function Guarded(fn)
+  return function(...)
+    local ok, err = pcall(fn, ...)
+    if not ok then P.lastError = tostring(err) end
+  end
+end
+
 -------------------------------------------------------------------------------
 -- Pricing
 -------------------------------------------------------------------------------
@@ -56,6 +65,13 @@ end
 
 local LABEL_LEFT, ROW_GAP, LOCK_W = 21, 6, 18   -- the row's name starts after its skill-up icon
 
+-- The width the game gave a row's name before MarketWall narrowed it, for the name it showed
+-- then: { text, width }, saved in row.marketWallLabel. Nil when the row shows another name now.
+local function GameLabelWidth(row)
+  local saved = row.marketWallLabel
+  return saved and saved.text == row.Label:GetText() and saved.width or nil
+end
+
 -- One row's profit, made once per row frame and reused as the list scrolls
 local function SetRowProfit(row, node)
   local data = type(node) == "table" and node.GetData and node:GetData()
@@ -63,6 +79,9 @@ local function SetRowProfit(row, node)
   local text = row.marketWallProfit
   if not (info and info.recipeID and ns.Cfg("professionRowProfit")) then
     if text then text:Hide() end
+    local width = row.Label and GameLabelWidth(row)
+    if width then row.Label:SetWidth(width) end
+    row.marketWallLabel = nil
     return
   end
   if not text then
@@ -79,9 +98,11 @@ local function SetRowProfit(row, node)
   -- keep a long name, and the craftable count after it, clear of the profit
   local label, count = row.Label, row.Count
   if label then
+    local width = GameLabelWidth(row) or label:GetWidth()
+    row.marketWallLabel = { text = label:GetText(), width = width }
     local countWidth = count and count:IsShown() and count:GetStringWidth() or 0
     local room = row:GetWidth() - LABEL_LEFT - countWidth - text:GetStringWidth() - ROW_GAP - (locked and LOCK_W or 4)
-    if label:GetWidth() > room then label:SetWidth(math.max(room, 0)) end
+    label:SetWidth(math.max(math.min(width, room), 0))
   end
 end
 
@@ -144,7 +165,6 @@ local function Signed(copper)
   return ns.CraftingView.Profit(copper, true)
 end
 
--- What you're short for that many crafts, as one line
 local function ShortText(reagents, crafts)
   local parts = {}
   for _, reagent in ipairs(reagents) do
@@ -173,7 +193,6 @@ local function ShowReagents(mats)
   panel.reagentBox:SetHeight((#mats + 1) * LINE_H)
 end
 
--- The selected recipe's figures
 local function ShowFigures(evaluation)
   local recipe = evaluation.recipe
   panel.title:SetText(LABEL .. "MarketWall|r · " .. ns.ColorName(recipe.product))
@@ -181,21 +200,21 @@ local function ShowFigures(evaluation)
   local wall = cache.context.prices.wall(recipe.product)
   local each = recipe.made == 1 and "" or string.format(" %s(%g per craft)|r", GREY, recipe.made)
   panel.wall.label:SetText("Sells for " .. GREY .. "(wall)|r" .. each)
-  panel.wall.value:SetText(wall and ns.Money(wall) or NO_DATA)
+  panel.wall.value:SetText(ns.CraftingView.Money(wall))
   panel.net.label:SetText(GREY .. string.format("After the %g%% cut and deposit", ns.Round(ns.Cfg("ahCut") * 1000) / 10) .. "|r")
-  panel.net.value:SetText(outlet.auction and ns.Money(outlet.auction) or NO_DATA)
+  panel.net.value:SetText(ns.CraftingView.Money(outlet.auction))
   panel.market.value:SetText(ns.CraftingView.Market(evaluation.market))
 
   ShowReagents(evaluation.mats)
 
   local sold, disenchanted = Crafting.ProfitBy(evaluation)
-  panel.cost.value:SetText(evaluation.cost and ns.Money(evaluation.cost) or NO_DATA)
+  panel.cost.value:SetText(ns.CraftingView.Money(evaluation.cost))
   panel.profit.value:SetText(Signed(sold))
   local disenchantPays = disenchanted and (not sold or disenchanted > sold)
   panel.disenchant:SetShown(disenchantPays)
   if disenchantPays then panel.disenchant.value:SetText(Signed(disenchanted)) end
 
-  local crafts = panel.craftCount
+  local crafts = math.max(1, tonumber(panel.crafts:GetText()) or 1)
   local plan = Crafting.ForCrafts(evaluation, crafts, ns.Shopping.Have)
   panel.craftsProfit:SetText(GREY .. "· profit|r " .. Signed(plan.profit))
   panel.short:SetText(ShortText(plan.reagents, crafts))
@@ -293,11 +312,7 @@ local function Build(window, page)
   panel.crafts:SetNumeric(true)
   panel.crafts:SetMaxLetters(4)
   panel.crafts:SetText("1")
-  panel.craftCount = 1   -- the crafts typed in the box, at least 1
-  panel.crafts:SetScript("OnTextChanged", function(self)
-    panel.craftCount = math.max(1, tonumber(self:GetText()) or 1)
-    Refresh()
-  end)
+  panel.crafts:SetScript("OnTextChanged", Guarded(Refresh))
   panel.crafts:SetScript("OnEnterPressed", panel.crafts.ClearFocus)
   panel.craftsProfit = w.MakeText(body, "GameFontHighlightSmall")
   panel.craftsProfit:SetPoint("LEFT", panel.crafts, "RIGHT", 6, 0)
@@ -308,15 +323,15 @@ local function Build(window, page)
 
   panel.add = w.MakeButton(body, "Add missing reagents to Shopping", 230)
   panel.add:SetPoint("TOPLEFT", panel.short, "BOTTOMLEFT", 0, -8)
-  panel.add:SetScript("OnClick", AddMissing)
+  panel.add:SetScript("OnClick", Guarded(AddMissing))
 
   panel.footer = w.MakeText(panel, "GameFontDisableSmall")
   panel.footer:SetPoint("BOTTOMLEFT", PAD, 10)
   panel.footer:SetWidth(INNER)
 
-  panel:SetScript("OnShow", Refresh)
+  panel:SetScript("OnShow", Guarded(Refresh))
   panel:RegisterEvent("BAG_UPDATE_DELAYED")
-  panel:SetScript("OnEvent", Refresh)
+  panel:SetScript("OnEvent", Guarded(Refresh))
 end
 
 -------------------------------------------------------------------------------
@@ -325,17 +340,9 @@ end
 
 local scrollBox   -- the recipe list's, once hooked
 
--- Runs a callback from the game's window, so a shape MarketWall doesn't expect raises no error.
--- The last error caught is kept in P.lastError.
-local function Guarded(fn)
-  return function(...)
-    local ok, err = pcall(fn, ...)
-    if not ok then P.lastError = tostring(err) end
-  end
-end
-
+-- Rows on screen only: the list sets each row up again when the window opens
 local function RefreshRows()
-  if scrollBox and scrollBox.ForEachFrame then scrollBox:ForEachFrame(SetRowProfit) end
+  if scrollBox and scrollBox.ForEachFrame and scrollBox:IsVisible() then scrollBox:ForEachFrame(SetRowProfit) end
 end
 
 -- Shows or hides each part by its setting, then redraws what shows

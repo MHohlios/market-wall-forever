@@ -145,15 +145,17 @@ function Crafting.ProfitBy(evaluation)
   return sold, disenchanted
 end
 
--- A number of crafts of an evaluated recipe: their profit, nil when unknown, and each reagent's
--- need, count times crafts, with how many of it you're short. have(id): the units you hold.
+-- A number of crafts of an evaluated recipe: their profit from selling the product (ProfitBy's),
+-- nil when unknown, and each reagent's need, count times crafts, with how many of it you're
+-- short. have(id): the units you hold.
 function Crafting.ForCrafts(evaluation, crafts, have)
   local reagents = {}
   for i, line in ipairs(evaluation.mats) do
     local need = line.count * crafts
     reagents[i] = { id = line.id, need = need, short = math.max(0, need - have(line.id)) }
   end
-  return { profit = evaluation.profit and evaluation.profit * crafts, reagents = reagents }
+  local sold = Crafting.ProfitBy(evaluation)
+  return { profit = sold and sold * crafts, reagents = reagents }
 end
 
 -- Schematic ---------------------------------------------------------------------------------

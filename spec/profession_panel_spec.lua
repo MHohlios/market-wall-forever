@@ -23,9 +23,20 @@ describe("the profession window", function()
     return setmetatable(text, { __index = function() return function() return 0 end end })
   end
 
-  local function Row(recipeID)
+  -- A recipe's name, as wide as the game left it
+  local function Label(width)
+    return {
+      width = width,
+      GetText = function() return "Runecloth Bag" end,
+      GetWidth = function(self) return self.width end,
+      SetWidth = function(self, w) self.width = w end,
+    }
+  end
+
+  local function Row(recipeID, label)
     local data = { recipeInfo = { recipeID = recipeID } }
-    return { node = { GetData = function() return data end }, CreateFontString = Text, GetWidth = function() return 300 end }
+    return { node = { GetData = function() return data end }, CreateFontString = Text, GetWidth = function() return 300 end,
+      Label = label }
   end
 
   local function Profits()
@@ -76,6 +87,7 @@ describe("the profession window", function()
         function frame:SetShown(shown) self.shown = shown end
         function frame:IsVisible() return self.shown end
       end
+      if kind == "EditBox" then frame.GetText = function() return "1" end end
       return frame
     end
 
@@ -84,6 +96,7 @@ describe("the profession window", function()
       ForEachFrame = function(_, fn)
         for _, row in ipairs(rows) do fn(row, row.node) end
       end,
+      IsVisible = function() return true end,
     }
     _G.ScrollUtil = { AddInitializedFrameCallback = function(box, callback) box.initialized = callback end }
     page = { SchematicForm = { Init = function() end }, RecipeList = { ScrollBox = scrollBox } }
@@ -147,6 +160,16 @@ describe("the profession window", function()
     assert.is_nil(unavailable)
     assert.equal(630, ns.ProfessionPanel.Evaluation(LATE).profit)
     SCHEMATICS[LATE] = nil
+  end)
+
+  it("narrows a long name to fit the profit, and gives back its width when the setting is off", function()
+    local label = Label(290)
+    rows = { Row(BAG, label) }
+    fire("ADDON_LOADED", "Blizzard_Professions")
+    assert.is_true(label.width < 290)
+    ns.Mobs.Invalidate()   -- redrawn with new prices before the setting goes off
+    Toggle("professionRowProfit", false)
+    assert.equal(290, label.width)
   end)
 
   it("reprices the rows after a scan changes prices", function()

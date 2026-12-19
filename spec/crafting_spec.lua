@@ -270,12 +270,21 @@ describe("Crafting", function()
   end)
 
   describe("a number of crafts", function()
-    local evaluation = { profit = 630, mats = { { id = THREAD, count = 2 }, { id = CLOTH, count = 3 } } }
+    local mats = { { id = THREAD, count = 2 }, { id = CLOTH, count = 3 } }
+    -- sells for 950 after the cut, for 320 of mats
+    local evaluation = { recipe = { made = 1 }, cost = 320, mats = mats,
+      outlet = { auction = 950, vendor = 0, gathered = 950 } }
     local held = { [THREAD] = 20, [CLOTH] = 4 }
     local function Have(id) return held[id] or 0 end
 
-    it("multiplies the profit per craft", function()
+    it("multiplies the profit per craft from selling", function()
       assert.equal(5 * 630, C.ForCrafts(evaluation, 5, Have).profit)
+    end)
+
+    it("counts selling, not disenchanting, even when disenchanting pays more", function()
+      local disenchants = { recipe = { made = 1 }, cost = 320, mats = mats,
+        outlet = { auction = 950, vendor = 0, gathered = 950, disenchant = 2000 } }
+      assert.equal(5 * 630, C.ForCrafts(disenchants, 5, Have).profit)
     end)
 
     it("needs count times crafts of each reagent, short by what you hold under that", function()
@@ -284,7 +293,7 @@ describe("Crafting", function()
     end)
 
     it("has no profit when a craft's profit is unknown", function()
-      assert.is_nil(C.ForCrafts({ mats = {} }, 5, Have).profit)
+      assert.is_nil(C.ForCrafts({ recipe = { made = 1 }, mats = mats, outlet = evaluation.outlet }, 5, Have).profit)
     end)
   end)
 
