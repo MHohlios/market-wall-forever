@@ -335,6 +335,7 @@ function ns.R()
   r.buys = r.buys or {}     -- { {t, id, qty, unit, total}, ... } every purchase through the addon
   r.bait = r.bait or {}     -- [itemID] = bait record, see Bait.lua; overwritten each scan
   r.recent = r.recent or {} -- item IDs looked up in the search window, newest first
+  r.buySearches = r.buySearches or {}   -- text searched on the Buy tab, newest first
   r.supplied = r.supplied or {}   -- [itemID] = true with minSupply units at the latest search or full scan, which replaces it
   r.shopping = r.shopping or {}   -- [itemID] = { keep=, restock=, max=, added= } keep rules, see Shopping.lua
   ns.Shopping.Migrate(r.shopping)

@@ -4,8 +4,10 @@ A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
 
 - **Watchlist, Snipes and Dips** built on each item's wall price: the lowest price
   level with real supply behind it, tracked over time.
-- **Bait Detect**: commodities that look baited, and one button to buy the cheap copies.
-  See below.
+- **Bait Detect** (the **Bait** tab): commodities that look baited, and one button to buy
+  the cheap copies. See below.
+- **Buy**: the game's Browse search by name, with MarketWall's wall beside each result, and
+  Buy N at most X each for the item you pick. See below.
 - **Sell**: your sellable bag items as an icon grid, grouped by the best outlet for each
   (auction house, disenchant or vendor, by the same rule as mob values' Optimal, except that
   Optimal can also value a container at what it opens into), always in the order auction
@@ -237,6 +239,34 @@ exactly what the button does.
 
 Press the key yourself. Turbo keys, auto-clickers and macro software can get your
 account banned. MarketWall never searches or buys on its own.
+
+## Buy
+
+The **Buy** tab, between Bait and Sell, searches the auction house by name the way the
+game's Browse tab does, so it finds every item listed, not only the items MarketWall has
+seen. Type a name and press Enter or **Search**. The line beside the button counts the
+results and says how fresh they are; **Recent** under the results repeats one of your last
+three searches.
+
+- Each result shows the item in its quality colour, the **Cheapest** listing, MarketWall's
+  **Wall**, and the units **Listed**. Random-suffix gear ("of the Bear") is one row per
+  suffix. Wall says **no wall** when MarketWall has only older, weekly history for the item,
+  and a dash when it has never recorded it.
+- Click a result to load its live listings: the item's wall, 7-day median and how many you
+  have (bags and bank), then the cheapest price levels with the same Bait? and Wall notes as
+  the Sell page. Click a level to set **Max each** to it.
+- **Buy N at most X each**: Max each starts at the wall, or the cheapest listing without
+  one, and N starts at every unit listed at or under it. Type either to change it; clear
+  Max each to go back to the start. The levels N would buy are highlighted, and the line
+  shows the units, total and average. **Buy N** works like Shopping's Buy next: the game
+  quotes the price and you confirm, and a quote over Max each cancels. Gear buys one auction
+  a press. Listings older than two minutes are searched again first.
+- **Add to watchlist** watches the item; **Add to Shopping** gives it a keep rule of what you
+  have plus N, with Restock on. An item that already has a keep rule, Keep All or any other,
+  keeps it unchanged.
+
+With ten tabs the Bait Detect tab reads **Bait**, so the row fits the Market tab. The tab
+added `BuyView.lua`, so restart the game once after updating to it.
 
 ## Shopping and keep list
 

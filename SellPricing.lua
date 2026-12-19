@@ -185,6 +185,24 @@ function P.AuctionNote(tier, wall, bait, price)
   return note or ""
 end
 
+P.NOTE_TIP = "Wall: the price level with real supply behind it. Bait?: a few units far under the wall, posted so others copy the price, with the copies posted since. Your price: the level Price each matches."
+
+-- One list row per price level, cheapest first: Price each, Units, Running total and the
+-- level's note (P.AuctionNote), with the note's hover text. Each row's price is its level's.
+function P.ListingRows(ladder, wall, bait, price)
+  local rows, running = {}, 0
+  for _, tier in ipairs(ladder or {}) do
+    running = running + tier.q
+    local note = P.AuctionNote(tier, wall, bait, price)
+    rows[#rows + 1] = {
+      price = tier.p,
+      cells = { ns.Money(tier.p), tostring(tier.q), GREY .. running .. "|r", note },
+      cellTips = note ~= "" and { [4] = P.NOTE_TIP } or nil,
+    }
+  end
+  return rows
+end
+
 -- The bag group for an item: its best outlet, except that an item a vendor won't buy never goes
 -- to Vendor. Outlet.Values picks Vendor for it only when the auction house nets nothing, so it
 -- has no reliable price and joins the items with no market data.

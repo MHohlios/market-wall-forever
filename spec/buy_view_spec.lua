@@ -1,0 +1,184 @@
+local addon = require("spec.helpers.addon")
+
+local function Ladder(levels)
+  local ladder = {}
+  for i, level in ipairs(levels) do ladder[i] = { p = level[1], q = level[2] } end
+  return ladder
+end
+
+local function Result(id, suffix, minPrice, quantity)
+  return { itemKey = { itemID = id, itemSuffix = suffix }, minPrice = minPrice, totalQuantity = quantity }
+end
+
+describe("the Buy tab", function()
+  local ns, fire, V, printed
+
+  before_each(function()
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    V = ns.BuyView
+    printed = {}
+    ns.Print = function(text) printed[#printed + 1] = text end
+    _G.C_Item = { GetItemCount = function() return 0 end }
+  end)
+  after_each(function()
+    _G.C_Item, _G.C_AuctionHouse, _G.Enum, _G.C_Timer, _G.GetMoney = nil, nil, nil, nil, nil
+  end)
+
+  describe("search results", function()
+    it("makes one row per price key, so each random suffix is its own row", function()
+      local rows = V.ResultRows({
+        Result(14256, 0, 3800, 1240),
+        Result(9910, 1199, 19000, 2),   -- of the Bear
+        Result(9910, 1200, 24000, 1),   -- of the Monkey
+        Result(9910, 1199, 18000, 3),   -- the Bear again, at another item level
+      })
+      assert.same({
+        { key = 14256, cheapest = 3800, listed = 1240 },
+        { key = "9910:1199", cheapest = 18000, listed = 5 },
+        { key = "9910:1200", cheapest = 24000, listed = 1 },
+      }, rows)
+    end)
+
+    it("shows the wall, \"no wall\" for an item with only older history, and a dash for one never recorded", function()
+      ns.R().days[1] = { [ns.Today()] = { 4200 } }
+      ns.R().weeks[2] = "packed weeks"
+      assert.equal(4200, V.WallCell(1))
+      assert.equal("no wall", addon.Plain(V.WallCell(2)))
+      assert.equal("—", addon.Plain(V.WallCell(3)))
+    end)
+
+    it("prefers the live wall over the recorded one", function()
+      ns.R().days[1] = { [ns.Today()] = { 4200 } }
+      ns.ladders[1] = { ladder = Ladder({ { 4000, 500 } }), total = 500, t = os.time(), kind = "commodity" }
+      assert.equal(4000, V.WallCell(1))
+    end)
+  end)
+
+  describe("Buy N at most X each", function()
+    local ladder = Ladder({ { 36, 4 }, { 38, 60 }, { 40, 120 }, { 42, 400 } })
+
+    it("defaults N to every unit at or under max and highlights those levels", function()
+      local plan = V.Plan(ladder, 40)
+      assert.same({ 184, 184, 4 * 36 + 60 * 38 + 120 * 40, 3 }, { plan.n, plan.units, plan.cost, plan.levels })
+    end)
+
+    it("buys a typed N from the cheapest levels, highlighting only the levels it reaches", function()
+      local plan = V.Plan(ladder, 40, 50)
+      assert.same({ 50, 50, 4 * 36 + 46 * 38, 2 }, { plan.n, plan.units, plan.cost, plan.levels })
+    end)
+
+    it("caps a typed N at what is listed, and buys nothing over max", function()
+      local plan = V.Plan(ladder, 40, 9999)
+      assert.same({ 584, 184, 3 }, { plan.n, plan.units, plan.levels })
+    end)
+
+    it("buys nothing without listings or a max", function()
+      assert.same({ 0, 0, 0 }, { V.Plan(nil, 40).units, V.Plan(ladder, nil).units, V.Plan(ladder, 30).levels })
+    end)
+
+    it("starts Max each at the wall, else the cheapest listing", function()
+      local held = { ladder = ladder, total = 584, t = os.time(), kind = "commodity" }
+      assert.equal(36, V.DefaultMax(5, { ladder = Ladder({ { 36, 1 } }), total = 0 }))
+      ns.ladders[5] = held
+      local wall = ns.PriceView.LiveWall(5)
+      assert.is_true(wall > 36)
+      assert.equal(wall, V.DefaultMax(5, held))
+    end)
+
+    it("buys through BuyUnder, under max + 1, for N units", function()
+      local calls = {}
+      ns.BuyUnder = function(...) calls[#calls + 1] = { ... } end
+      V.Buy(7, 40, 100)
+      assert.same({ { 7, 41, 100 } }, calls)
+    end)
+
+    it("starts the game's purchase for N units, and cancels a quote over max", function()
+      ns.ahOpen = true
+      local started = {}
+      _G.GetMoney = function() return 10 ^ 9 end
+      _G.C_Timer = { After = function() end }
+      _G.C_AuctionHouse = {
+        StartCommoditiesPurchase = function(id, qty) started[#started + 1] = { id, qty } end,
+        CancelCommoditiesPurchase = function() end,
+      }
+      ns.ladders[7] = { ladder = ladder, total = 584, t = os.time(), kind = "commodity" }
+      V.Buy(7, 40, 100)
+      assert.same({ { 7, 100 } }, started)
+      fire("COMMODITY_PRICE_UPDATED", 41, 4 * 36 + 60 * 38 + 36 * 40)
+      assert.is_false(ns.HasPendingPurchase())
+    end)
+  end)
+
+  describe("Add to Shopping", function()
+    it("keeps what you have plus N, restocked", function()
+      _G.C_Item = { GetItemCount = function() return 6 end }
+      V.AddToShopping(1, 100)
+      local rule = ns.R().shopping[1]
+      assert.same({ 106, true }, { rule.keep, rule.restock })
+      assert.equal(1, #printed)
+    end)
+
+    it("leaves a Keep All rule, or any other rule, as it is", function()
+      ns.Shopping.SetRule(1, ns.Shopping.ALL, false)
+      ns.Shopping.SetRule(2, 5, false)
+      V.AddToShopping(1, 100)
+      V.AddToShopping(2, 100)
+      assert.same({ "all", false }, { ns.R().shopping[1].keep, ns.R().shopping[1].restock })
+      assert.same({ 5, false }, { ns.R().shopping[2].keep, ns.R().shopping[2].restock })
+      assert.equal(2, #printed)
+    end)
+  end)
+
+  describe("searching", function()
+    local page, sent, results, empty, ready
+
+    before_each(function()
+      page = V.Build(CreateFrame("Frame"))
+      page.box.GetText = function() return " runecloth " end
+      page.results.SetData = function(_, entries, emptyText) results, empty = entries, emptyText end
+      sent, ready = {}, true
+      _G.Enum = { AuctionHouseFilter = { PoorQuality = 6, CommonQuality = 7 } }
+      _G.C_Timer = { After = function() end }
+      _G.C_AuctionHouse = {
+        IsThrottledMessageSystemReady = function() return ready end,
+        SendBrowseQuery = function(query) sent[#sent + 1] = query end,
+        GetBrowseResults = function() return { Result(14256, 0, 3800, 1240), Result(9910, 1199, 19000, 2) } end,
+      }
+      ns.RefreshUI = function() page:Refresh() end
+    end)
+
+    local function PressEnter() page.box.scripts.OnEnterPressed(page.box) end
+
+    it("sends the game's browse query and lists what it answers", function()
+      ns.ahOpen = true
+      PressEnter()
+      assert.equal(1, #sent)
+      assert.same({ "runecloth", { 6, 7 } }, { sent[1].searchString, sent[1].filters })
+      assert.equal("Searching...", empty)
+      fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+      page:Refresh()
+      assert.same({ 14256, "9910:1199" }, { results[1].id, results[2].id })
+      assert.same({ "runecloth" }, ns.R().buySearches)
+    end)
+
+    it("sends nothing while the auction house is closed or throttling", function()
+      PressEnter()
+      ns.ahOpen = true
+      ready = false
+      PressEnter()
+      assert.same({}, sent)
+      assert.equal(2, #printed)
+    end)
+
+    it("says when nothing matches", function()
+      ns.ahOpen = true
+      _G.C_AuctionHouse.GetBrowseResults = function() return {} end
+      PressEnter()
+      fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+      page:Refresh()
+      assert.same({}, results)
+      assert.equal("Nothing listed matches \"runecloth\".", empty)
+    end)
+  end)
+end)

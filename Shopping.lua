@@ -76,6 +76,7 @@ local function Have(key)
   expected[key], seen[key] = nil, nil
   return count
 end
+Shopping.Have = Have
 
 -- Bags or bank changed: lower each expected count by the units sold or used while waiting, and
 -- forget each the real one has reached, so units used after the mail arrives count as gone even
@@ -178,6 +179,15 @@ function Shopping.SetRule(key, keep, restock)
   local list = ns.R().shopping
   list[key] = list[key] or { added = time() }
   list[key].keep, list[key].restock = keep, restock == true and keep ~= Shopping.ALL
+end
+
+-- Restocks an item up to what you have plus n. An item that already has a rule, Keep All or
+-- any other, keeps it unchanged. Returns the new rule's Keep, or nil when the item had a rule.
+function Shopping.AddRestock(key, n)
+  if ns.R().shopping[key] then return nil end
+  local keep = Have(key) + n
+  Shopping.SetRule(key, keep, true)
+  return keep
 end
 
 -- Keep typed as a whole number, or "All" in any case; nil for anything else
