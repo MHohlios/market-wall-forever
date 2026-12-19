@@ -190,6 +190,21 @@ function Shopping.AddRestock(key, n)
   return keep
 end
 
+-- Restock rules for the reagents you're short (Crafting.ForCrafts's): each one's Keep becomes
+-- its need, or the Keep it had when that is more, with Restock on. A Keep All rule is left alone.
+-- Returns the reagents whose rule was set, in order.
+function Shopping.AddMissing(reagents)
+  local list, added = ns.R().shopping, {}
+  for _, reagent in ipairs(reagents) do
+    local entry = list[reagent.id]
+    if reagent.short > 0 and not (entry and entry.keep == Shopping.ALL) then
+      Shopping.SetRule(reagent.id, math.max(entry and entry.keep or 0, reagent.need), true)
+      added[#added + 1] = reagent
+    end
+  end
+  return added
+end
+
 -- Keep typed as a whole number, or "All" in any case; nil for anything else
 function Shopping.ParseKeep(text)
   text = strtrim(text)

@@ -29,7 +29,7 @@ local LEARN_FROM = { trainer = "Trainer", vendor = "Vendor", drop = "Pattern dro
 local RECIPE_TIP = "Click a recipe for its breakdown. The item's quality colour; Forever: an item only WoW Forever has."
 local COMMON_COLUMNS = {
   { "Skill", 48, "RIGHT", "The skill the recipe needs, in its skill-up colour at your skill. Red: above your skill." },
-  { "Mats cost", 74, "RIGHT", "One craft's reagents: each at its vendor price when a vendor sells it, otherwise its wall. No data when any reagent has no price.", money = true },
+  { "Mats cost", 74, "RIGHT", "One craft's reagents: each at the cheaper of its vendor price, when a vendor sells it, and its wall. No data when any reagent has no price.", money = true },
   { "Sells for", 80, "RIGHT", "What one craft sells for through its best outlet, after the cut and deposit, as the item tooltip shows it. DE: disenchanting pays most.", money = true },
   { "Profit", 74, "RIGHT", "Sells for minus mats cost, per craft.", cellTip = true },
 }

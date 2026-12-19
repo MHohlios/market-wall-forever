@@ -50,9 +50,13 @@ describe("Crafting", function()
       assert.same({ "wall", 100, 300 }, { lines[2].source, lines[2].unit, lines[2].cost })
     end)
 
-    it("uses the vendor's price even when the reagent also has a wall", function()
+    it("uses the cheaper of the vendor's price and the wall", function()
       local cost = C.Cost(Recipe(), Prices({ buy = { [THREAD] = 10, [CLOTH] = 50 }, walls = { [CLOTH] = { 100, true } } }))
       assert.equal(2 * 10 + 3 * 50, cost)
+      local lines
+      cost, lines = C.Cost(Recipe(), Prices({ buy = { [THREAD] = 10, [CLOTH] = 150 }, walls = { [CLOTH] = { 100, true } } }))
+      assert.equal(2 * 10 + 3 * 100, cost)
+      assert.same({ "wall", 100 }, { lines[2].source, lines[2].unit })
     end)
 
     it("is unknown, never 0, when any reagent has no price", function()
@@ -212,6 +216,75 @@ describe("Crafting", function()
       assert.same({ 3, 4, 1, 2 }, Order({ E(1, 100, C.THIN), E(2, 100, C.NO_DATA), E(3, 100, C.DEEP), E(4, 100, C.STEADY) }))
       -- more profit still wins over a better market
       assert.same({ 1, 2 }, Order({ E(1, 101, C.THIN), E(2, 100, C.DEEP) }))
+    end)
+  end)
+
+  describe("a recipe from the profession window's schematic", function()
+    local function Slot(id, count, required)
+      return { reagents = { { itemID = id } }, quantityRequired = count, required = required }
+    end
+
+    it("takes the product, the average made and the required reagents only", function()
+      local recipe = C.FromSchematic({ outputItemID = PRODUCT, quantityMin = 1, quantityMax = 2,
+        reagentSlotSchematics = { Slot(THREAD, 2), Slot(CLOTH, 3, true), Slot(PATTERN, 1, false) } })
+      assert.same({ product = PRODUCT, made = 1.5, reagents = { { THREAD, 2 }, { CLOTH, 3 } } }, recipe)
+    end)
+
+    it("makes one per craft when the schematic gives no quantity", function()
+      assert.equal(1, C.FromSchematic({ outputItemID = PRODUCT, reagentSlotSchematics = {} }).made)
+    end)
+
+    it("is false for a recipe that makes no item, and nil while a reagent loads", function()
+      assert.is_false(C.FromSchematic({ reagentSlotSchematics = { Slot(THREAD, 2) } }))
+      assert.is_nil(C.FromSchematic({ outputItemID = PRODUCT, reagentSlotSchematics = { { reagents = {}, quantityRequired = 2 } } }))
+    end)
+
+    it("evaluates as the Crafting guide's merged recipe does", function()
+      local p = { buy = { [THREAD] = 10 }, walls = { [CLOTH] = { 100, true }, [PRODUCT] = { 1000, true } } }
+      local recipe = C.FromSchematic({ outputItemID = PRODUCT, reagentSlotSchematics = { Slot(THREAD, 2), Slot(CLOTH, 3) } })
+      local guide = C.Merge({ [PRODUCT] = { made = 1, reagents = { { THREAD, 2 }, { CLOTH, 3 } } } }, {})[1]
+      local fromSchematic, fromGuide = Evaluate(recipe, p), Evaluate(guide, p)
+      assert.same({ 320, 630 }, { fromSchematic.cost, fromSchematic.profit })
+      assert.same({ fromGuide.cost, fromGuide.profit }, { fromSchematic.cost, fromSchematic.profit })
+    end)
+  end)
+
+  describe("selling against disenchanting", function()
+    local function WithOutlet(outlet, cost, made)
+      return { recipe = { made = made or 1 }, cost = cost, outlet = outlet }
+    end
+
+    it("gives each outlet's profit per craft", function()
+      local sold, disenchanted = C.ProfitBy(WithOutlet({ auction = 900, vendor = 50, gathered = 900, disenchant = 1200 }, 300, 2))
+      assert.same({ 1500, 2100 }, { sold, disenchanted })
+    end)
+
+    it("sells to a vendor when the product has no wall", function()
+      assert.equal(100, (C.ProfitBy(WithOutlet({ vendor = 400, gathered = 400 }, 300))))
+    end)
+
+    it("is unknown for an unpriced outlet or an unknown cost", function()
+      assert.same({}, { C.ProfitBy(WithOutlet({ vendor = 0, gathered = 0 }, 300)) })
+      assert.same({}, { C.ProfitBy(WithOutlet({ auction = 900, vendor = 0, gathered = 900, disenchant = 1200 }, nil)) })
+    end)
+  end)
+
+  describe("a number of crafts", function()
+    local evaluation = { profit = 630, mats = { { id = THREAD, count = 2 }, { id = CLOTH, count = 3 } } }
+    local held = { [THREAD] = 20, [CLOTH] = 4 }
+    local function Have(id) return held[id] or 0 end
+
+    it("multiplies the profit per craft", function()
+      assert.equal(5 * 630, C.ForCrafts(evaluation, 5, Have).profit)
+    end)
+
+    it("needs count times crafts of each reagent, short by what you hold under that", function()
+      assert.same({ { id = THREAD, need = 10, short = 0 }, { id = CLOTH, need = 15, short = 11 } },
+        C.ForCrafts(evaluation, 5, Have).reagents)
+    end)
+
+    it("has no profit when a craft's profit is unknown", function()
+      assert.is_nil(C.ForCrafts({ mats = {} }, 5, Have).profit)
     end)
   end)
 

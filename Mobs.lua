@@ -303,6 +303,7 @@ function Mobs.Invalidate()
   cache = {}
   Mobs.pricesVersion = Mobs.pricesVersion + 1
   ns.VendorMarks.Refresh()   -- the same prices and settings decide which bag items are marked
+  ns.ProfessionPanel.Refresh()   -- the profession window's costs, and whether its parts show
 end
 
 -- Stats for every recorded mob, each with its npc ID

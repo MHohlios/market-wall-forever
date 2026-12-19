@@ -32,6 +32,8 @@ ns.cfgDefaults = {
   mobSkinning = "auto",    -- skinning in a mob's Optimal value: "auto" (with Skinning), "always", "never"
   mobRareShare = 0.02,     -- drops seen in fewer than this share of kills count as rare
   mobMinKills = 10,        -- seen kills under this flag a mob's values as rough
+  professionPanel = true,      -- the cost panel docked to the profession window (ProfessionPanel.lua)
+  professionRowProfit = true,  -- each recipe row's profit in the profession window's list
 }
 
 -- Settings Reset this group leaves alone: imported once from Disenchantry, which never imports again

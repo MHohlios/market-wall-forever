@@ -434,6 +434,35 @@ describe("keep rules", function()
     assert.equal(5, ns.Shopping.Sellable(1))
   end)
 
+  describe("adding missing reagents", function()
+    local function Rule(key)
+      local entry = ns.R().shopping[key]
+      return entry and { entry.keep, entry.restock }
+    end
+
+    it("adds a reagent you're short with Keep at its need and Restock on", function()
+      local added = ns.Shopping.AddMissing({ { id = 1, need = 15, short = 11 } })
+      assert.same({ 15, true }, Rule(1))
+      assert.same({ 1 }, { added[1].id })
+    end)
+
+    it("raises a lower Keep to the need and turns Restock on, never lowering a higher Keep", function()
+      ns.Shopping.SetRule(1, 4, false)
+      ns.Shopping.SetRule(2, 40, false)
+      ns.Shopping.AddMissing({ { id = 1, need = 15, short = 11 }, { id = 2, need = 10, short = 3 } })
+      assert.same({ 15, true }, Rule(1))
+      assert.same({ 40, true }, Rule(2))
+    end)
+
+    it("leaves a Keep All rule and reagents you aren't short alone", function()
+      ns.Shopping.SetRule(1, ns.Shopping.ALL, false)
+      local added = ns.Shopping.AddMissing({ { id = 1, need = 15, short = 11 }, { id = 2, need = 10, short = 0 } })
+      assert.same({ ns.Shopping.ALL, false }, Rule(1))
+      assert.is_nil(Rule(2))
+      assert.same({}, added)
+    end)
+  end)
+
   it("reads Keep as a whole number or All", function()
     assert.same({ 12, "all", "all" }, { ns.Shopping.ParseKeep(" 12.7 "), ns.Shopping.ParseKeep("All"), ns.Shopping.ParseKeep("ALL") })
     assert.is_nil(ns.Shopping.ParseKeep("-1"))

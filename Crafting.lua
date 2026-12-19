@@ -27,7 +27,7 @@ Crafting.FIRST_FOREVER_ITEM = 200000   -- item IDs from here on exist only on Wo
 
 -- Mats cost --------------------------------------------------------------------------------
 
--- What one craft's reagents cost: a vendor-sold reagent at its vendor buy price, any other at its
+-- What one craft's reagents cost: each reagent at the cheaper of its vendor buy price and its
 -- wall. Returns the total, nil when any reagent has no price, and each reagent's line:
 -- { id, count, unit, cost, source = "vendor" | "wall" }, with unit, cost and source nil unpriced.
 -- prices: wall(id) as in Outlet.Priced; buy(id): the vendor's price, nil when no vendor sells it.
@@ -36,7 +36,8 @@ function Crafting.Cost(recipe, prices)
   for i, reagent in ipairs(recipe.reagents) do
     local id, count = reagent[1], reagent[2]
     local unit, source = prices.buy(id), "vendor"
-    if not unit then unit, source = prices.wall(id), "wall" end
+    local wall = prices.wall(id)
+    if wall and (not unit or wall < unit) then unit, source = wall, "wall" end
     if not unit then source = nil end
     lines[i] = { id = id, count = count, unit = unit, cost = unit and unit * count, source = source }
     total = total and unit and total + unit * count
@@ -133,6 +134,47 @@ function Crafting.Evaluate(recipe, at)
     learnCost = learnCost, learnSource = learnSource, payback = Crafting.Payback(learnCost, profit),
     colour = Crafting.SkillColour(recipe, at.rank),
   }
+end
+
+-- Profit per craft by selling the product, through the better of the auction house and a vendor,
+-- and by disenchanting it; each nil when unknown. Evaluate's profit is the better of the two.
+function Crafting.ProfitBy(evaluation)
+  local outlet, cost, made = evaluation.outlet, evaluation.cost, evaluation.recipe.made
+  local sold = cost and (outlet.auction or outlet.vendor > 0) and outlet.gathered * made - cost or nil
+  local disenchanted = cost and outlet.disenchant and outlet.disenchant * made - cost or nil
+  return sold, disenchanted
+end
+
+-- A number of crafts of an evaluated recipe: their profit, nil when unknown, and each reagent's
+-- need, count times crafts, with how many of it you're short. have(id): the units you hold.
+function Crafting.ForCrafts(evaluation, crafts, have)
+  local reagents = {}
+  for i, line in ipairs(evaluation.mats) do
+    local need = line.count * crafts
+    reagents[i] = { id = line.id, need = need, short = math.max(0, need - have(line.id)) }
+  end
+  return { profit = evaluation.profit and evaluation.profit * crafts, reagents = reagents }
+end
+
+-- Schematic ---------------------------------------------------------------------------------
+
+-- A recipe from the profession window's schematic (C_TradeSkillUI.GetRecipeSchematic): its
+-- product, made and required reagents, ready for Evaluate. False when it makes no item, such as
+-- an enchant; nil while a reagent is not readable yet.
+function Crafting.FromSchematic(schematic)
+  local product = schematic.outputItemID
+  if not product then return false end
+  local reagents = {}
+  for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+    if slot.required ~= false then
+      local reagent = type(slot.reagents) == "table" and slot.reagents[1]
+      local id, count = reagent and reagent.itemID, slot.quantityRequired
+      if not (id and count) then return nil end
+      reagents[#reagents + 1] = { id, count }
+    end
+  end
+  local low = schematic.quantityMin or 1
+  return { product = product, made = (low + (schematic.quantityMax or low)) / 2, reagents = reagents }
 end
 
 -- Ranking -----------------------------------------------------------------------------------
