@@ -139,6 +139,16 @@ describe("the profession window", function()
     assert.same({ "+6s 30c", "no data" }, Profits())
   end)
 
+  it("prices a recipe once its schematic loads", function()
+    fire("ADDON_LOADED", "Blizzard_Professions")
+    local LATE = 103   -- a recipe no row has priced yet
+    local unavailable = ns.ProfessionPanel.Evaluation(LATE)
+    SCHEMATICS[LATE] = SCHEMATICS[BAG]
+    assert.is_nil(unavailable)
+    assert.equal(630, ns.ProfessionPanel.Evaluation(LATE).profit)
+    SCHEMATICS[LATE] = nil
+  end)
+
   it("reprices the rows after a scan changes prices", function()
     fire("ADDON_LOADED", "Blizzard_Professions")
     WALLS[PRODUCT] = 2000

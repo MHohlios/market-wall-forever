@@ -40,7 +40,8 @@ function P.Evaluation(recipeID)
   local evaluation = cache.evaluations[recipeID]
   if evaluation == nil then
     local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
-    local recipe = type(schematic) == "table" and Crafting.FromSchematic(schematic)
+    if type(schematic) ~= "table" then return nil end
+    local recipe = Crafting.FromSchematic(schematic)
     if recipe == nil then return nil end
     cache.context = cache.context or Context()
     evaluation = recipe and Crafting.Evaluate(recipe, cache.context)
