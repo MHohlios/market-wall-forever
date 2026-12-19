@@ -185,19 +185,22 @@ function P.AuctionNote(tier, wall, bait, price)
   return note or ""
 end
 
-P.NOTE_TIP = "Wall: the price level with real supply behind it. Bait?: a few units far under the wall, posted so others copy the price, with the copies posted since. Your price: the level Price each matches."
+local NOTE_TIP = "Wall: the price level with real supply behind it. Bait?: a few units far under the wall, posted so others copy the price, with the copies posted since."
+local PRICE_NOTE_TIP = NOTE_TIP .. " Your price: the level Price each matches."
 
 -- One list row per price level, cheapest first: Price each, Units, Running total and the
 -- level's note (P.AuctionNote), with the note's hover text. Each row's price is its level's.
+-- price: Price each, marking "your price"; nil for a page without one.
 function P.ListingRows(ladder, wall, bait, price)
   local rows, running = {}, 0
+  local tip = price and PRICE_NOTE_TIP or NOTE_TIP
   for _, tier in ipairs(ladder or {}) do
     running = running + tier.q
     local note = P.AuctionNote(tier, wall, bait, price)
     rows[#rows + 1] = {
       price = tier.p,
       cells = { ns.Money(tier.p), tostring(tier.q), GREY .. running .. "|r", note },
-      cellTips = note ~= "" and { [4] = P.NOTE_TIP } or nil,
+      cellTips = note ~= "" and { [4] = tip } or nil,
     }
   end
   return rows

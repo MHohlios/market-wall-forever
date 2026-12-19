@@ -70,9 +70,7 @@ local waitingID   -- an item whose listings load once the scanner is free
 
 local function LoadListings(id)
   waitingID = nil
-  local held = ns.ladders[id]
-  local stale = not held or held.kind == "scan" or time() - held.t > 30
-  if not (ns.CanTrade() and stale) then return end
+  if not (ns.CanTrade() and ns.ListingsStale(ns.ladders[id])) then return end
   if ns.scanState.running or ns.fullScanRunning then
     waitingID = id
   else

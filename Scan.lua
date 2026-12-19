@@ -321,6 +321,12 @@ Step = function()
   end
 end
 
+-- Whether an item's listings (ns.ladders) need a live search before a page shows them: none
+-- loaded, only the full scan's, or over 30 seconds old
+function ns.ListingsStale(held)
+  return not held or held.kind == "scan" or time() - held.t > 30
+end
+
 -- ids: optional list of item IDs. Default is the whole watchlist.
 -- onDone(answered): answered is false when the scan was stopped or a single-try search got no answer.
 -- once: send one search per item, never retry, and record nothing when it gets no answer.

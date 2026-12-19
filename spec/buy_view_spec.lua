@@ -77,6 +77,23 @@ describe("the Buy tab", function()
       assert.same({ 0, 0, 0 }, { V.Plan(nil, 40).units, V.Plan(ladder, nil).units, V.Plan(ladder, 30).levels })
     end)
 
+    it("keeps a typed N without listings, for Add to Shopping", function()
+      assert.same({ 25, 0 }, { V.Plan(nil, 40, 25).n, V.Plan(nil, 40, 25).units })
+    end)
+
+    it("says a press buys one auction of gear, at its cheapest auction's price", function()
+      local held = { ladder = Ladder({ { 19000, 1 }, { 21000, 1 } }), auctions = { { id = 1, price = 19000 } }, kind = "item" }
+      local text = addon.Plain(V.PlanText(V.Plan(held.ladder, 21000), held))
+      assert.equal("→ 1 auction a press, 1g 90s", text)
+    end)
+
+    it("hovers its listing notes without Price each's \"your price\"", function()
+      local rows = ns.SellPricing.ListingRows(Ladder({ { 40, 5 } }), 40, nil)
+      assert.is_nil(rows[1].cellTips[4]:find("Your price", 1, true))
+      rows = ns.SellPricing.ListingRows(Ladder({ { 40, 5 } }), 40, nil, 40)
+      assert.truthy(rows[1].cellTips[4]:find("Your price", 1, true))
+    end)
+
     it("starts Max each at the wall, else the cheapest listing", function()
       local held = { ladder = ladder, total = 584, t = os.time(), kind = "commodity" }
       assert.equal(36, V.DefaultMax(5, { ladder = Ladder({ { 36, 1 } }), total = 0 }))
@@ -191,6 +208,16 @@ describe("the Buy tab", function()
       page.max.GetText = function() return "0" end
       page.max.scripts.OnTextChanged(page.max, true)
       assert.is_false(enabled)
+    end)
+
+    it("drops a search still waiting when the auction house closes", function()
+      local header
+      page.header.SetText = function(_, text) header = text end
+      ns.ahOpen = true
+      PressEnter()
+      fire("AUCTION_HOUSE_CLOSED")
+      page:Refresh()
+      assert.equal("Search any item listed, by name.", addon.Plain(header))
     end)
 
     it("says when nothing matches", function()

@@ -82,10 +82,11 @@ function View.DefaultMax(key, held)
 end
 
 -- What Buy N at most max each buys from a ladder. n: typed, never more than are listed, else
--- every unit at or under max. units and cost: the cheapest n units at or under max. levels:
--- how many of the cheapest price levels that takes, the rows to highlight.
+-- every unit at or under max; without listings or a max, as typed or 0. units and cost: the
+-- cheapest n units at or under max. levels: how many of the cheapest price levels that takes,
+-- the rows to highlight.
 function View.Plan(ladder, max, typed)
-  local plan = { n = 0, units = 0, cost = 0, levels = 0 }
+  local plan = { n = typed or 0, units = 0, cost = 0, levels = 0 }
   if not (ladder and max) then return plan end
   local listed = 0
   for _, tier in ipairs(ladder) do listed = listed + tier.q end
@@ -144,10 +145,15 @@ local function Search(text)
   ns.RefreshUI()
 end
 
--- The answer to the query sent last. A later update answers another query, such as one from the
--- game's Browse tab, and results added after it are that query's too.
+-- The answer to the query sent last: its first update, then results added to it. An update
+-- after that answers another query, such as one from the game's Browse tab, so the search
+-- keeps what it has and takes no results added from then on.
 local function OnBrowseEvent(event, added)
   if not search then return end
+  if event == "AUCTION_HOUSE_CLOSED" then
+    if search.waiting then search = nil end   -- its answer never comes
+    return
+  end
   if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
     if not search.waiting then
       search.superseded = true
@@ -177,9 +183,7 @@ end
 
 local function LoadListings(key)
   waitingKey = nil
-  local held = ns.ladders[key]
-  local stale = not held or held.kind == "scan" or time() - held.t > 30
-  if not (ns.CanTrade() and stale) then return end
+  if not (ns.CanTrade() and ns.ListingsStale(ns.ladders[key])) then return end
   if ns.scanState.running or ns.fullScanRunning then
     waitingKey = key
   else
@@ -224,8 +228,14 @@ local function RefreshListings(key, held, plan)
   page.listings:SetData(rows, EmptyListings(held))
 end
 
-local function PlanText(plan)
+-- What one press buys: the units, total and average, or for gear its cheapest auction
+function View.PlanText(plan, held)
   if plan.units == 0 then return GREY .. "Nothing listed at or under that price.|r" end
+  if held.kind == "item" then
+    local auction = held.auctions and held.auctions[1]
+    local price = auction and auction.price or held.ladder[1].p
+    return GREY .. "→ 1 auction a press, " .. ns.COLOR.VALUE .. ns.Money(price) .. "|r"
+  end
   return GREY .. string.format("→ %d units, total %s|r%s, average %s|r", plan.units,
     ns.COLOR.VALUE .. ns.Money(plan.cost), GREY, ns.Money(plan.cost / plan.units))
 end
@@ -242,7 +252,7 @@ local function RefreshDetail()
   RefreshListings(key, held, plan)
   if not page.max:HasFocus() then page.max:SetText(maxEach and ns.MoneyText(maxEach) or "") end
   if not page.n:HasFocus() then page.n:SetText(tostring(plan.n)) end
-  page.plan:SetText(PlanText(plan))
+  page.plan:SetText(View.PlanText(plan, held))
   -- gear buys one auction a press
   page.buy:SetText("Buy " .. ((held and held.kind == "item" and plan.units > 0) and 1 or plan.units))
   page.buy:SetEnabled(plan.units > 0 and ns.CanTrade())
@@ -455,6 +465,7 @@ function View.Build(parent)
   page:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
   page:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
   page:RegisterEvent("AUCTION_HOUSE_BROWSE_FAILURE")
+  page:RegisterEvent("AUCTION_HOUSE_CLOSED")
   page:RegisterEvent("BAG_UPDATE_DELAYED")   -- you have
   page:SetScript("OnEvent", function(_, event, ...)
     if event == "BAG_UPDATE_DELAYED" then ns.ui.dirty = true else OnBrowseEvent(event, ...) end

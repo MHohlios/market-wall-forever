@@ -248,9 +248,7 @@ StaticPopupDialogs["MARKETWALL_CONFIRM_POST"] = {
 -------------------------------------------------------------------------------
 
 local function LoadListings(id, force)
-  local held = ns.ladders[id]
-  local stale = not held or held.kind == "scan" or time() - held.t > 30
-  if ns.CanTrade() and not ns.scanState.running and not ns.fullScanRunning and (force or stale) then
+  if ns.CanTrade() and not ns.scanState.running and not ns.fullScanRunning and (force or ns.ListingsStale(ns.ladders[id])) then
     ns.StartWatchScan({ id })
   end
 end
