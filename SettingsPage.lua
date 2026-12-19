@@ -222,6 +222,12 @@ end
 -------------------------------------------------------------------------------
 local RESET_W, CONTROL_GAP, DESC_GAP, ROW_PAD = 64, 8, 16, 8
 
+-- A value box keeps its focus through a button click and saves its text when it loses it, so
+-- it lets go before a reset, or it would save the old value back over the default
+local function DropFocus(row)
+  if row.def.kind ~= "bool" and row.def.kind ~= "mode" then row.control:ClearFocus() end
+end
+
 local function ResetLink(row, def)
   local link = CreateFrame("Button", nil, row)
   link:SetSize(RESET_W, SEGMENT_H)
@@ -229,6 +235,7 @@ local function ResetLink(row, def)
   link.text:SetPoint("RIGHT")
   link:SetScript("OnClick", function()
     if not P.IsChanged(def) then return end
+    DropFocus(row)
     P.ResetSetting(def)
     Changed()
   end)
@@ -426,6 +433,7 @@ local function BuildPane(page)
   page.resetGroup = FlatButton(page, "Reset this group")
   page.resetGroup:SetPoint("BOTTOMRIGHT", -PANE_PAD_X, 8)
   page.resetGroup:SetScript("OnClick", function()
+    for _, row in pairs(page.rows) do DropFocus(row) end
     P.ResetGroup(page.selected)
     Changed()
   end)

@@ -189,6 +189,38 @@ describe("the Settings page", function()
         assert.same({}, MarketWallDB.cfg)
       end)
 
+      -- As the game does: a click elsewhere leaves the box focused, and losing focus saves its text
+      local function FocusedBox(key, text)
+        local box, focused = page.rows[key].control, true
+        function box.HasFocus() return focused end
+        function box.GetText() return text end
+        function box.SetText(_, to) text = to end
+        function box.ClearFocus(self)
+          if not focused then return end
+          focused = false
+          self.scripts.OnEditFocusLost(self)
+        end
+        return box
+      end
+
+      it("keeps a row's reset when its box had focus", function()
+        MarketWallDB.cfg.dipPct = 0.3
+        local box = FocusedBox("dipPct", "30%")
+        Click(page.rows.dipPct.reset)
+        box:ClearFocus()
+        assert.is_nil(MarketWallDB.cfg.dipPct)
+        assert.equal("10%", box:GetText())
+      end)
+
+      it("keeps a group reset when one of its boxes had focus", function()
+        MarketWallDB.cfg.dipPct = 0.3
+        local box = FocusedBox("dipPct", "30%")
+        page.selected = Group("Snipes and Dips")
+        Click(page.resetGroup)
+        box:ClearFocus()
+        assert.is_nil(MarketWallDB.cfg.dipPct)
+      end)
+
       it("shows an edit on one page on every other, as the Options page and the Market tab do", function()
         local other = P.Build(CreateFrame("Frame"), 0)
         local shown, dotShown = nil, nil
