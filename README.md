@@ -39,6 +39,13 @@ A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
   smelted into bars or woven into bolts and sold (Dark Iron takes 8 ore a bar, cloth 2 to 5
   a bolt); a stack's worth at the best of these; then high/low against the median and the
   7-day trend. Hovering a mob shows its value per kill. See below.
+- **Settings**: on the Market tab's Settings page, and in Esc > Options > AddOns >
+  MarketWall away from the auction house; a change in one shows in the other. Pick a group
+  from the rail on the left, or type in its search box to find settings by words in their
+  name or description, across every group. Each setting shows its description under its
+  name. A changed setting shows its default in gold; click it to restore that default. A
+  gold dot marks a group with changed settings, and **Reset this group** restores its
+  defaults, except Salvager's mode and bonus, which were imported once from Disenchantry.
 
 Every recommendation, from the tooltip's best outlet to the Sell page's groups, mob values
 and farm sessions, counts the cut and a one-unit deposit at your Sell page duration. A thin
@@ -85,7 +92,8 @@ after quitting and restarting the game. The item search window added `PriceView.
 `Search.lua` and `Minimap.lua`, so restart the game once after updating to it. The
 crafting data added `Crafting.lua`, `Recipes/Tailoring.lua` and `Professions.lua`, so restart
 once more after updating to it. Vendor marks added `VendorMarks.lua`, so restart again after
-updating to them.
+updating to them. The Settings page added `SettingsPage.lua`, so restart once more after
+updating to it.
 
 ## Item search
 

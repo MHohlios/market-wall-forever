@@ -12,6 +12,8 @@ local function NewFrame(frames, parent)
   function frame:SetSize(width, height) self.width, self.height = width, height end
   function frame:SetWidth(width) self.width = width end
   function frame:SetHeight(height) self.height = height end
+  function frame:GetWidth() return self.width or 0 end
+  function frame:GetHeight() return self.height or 0 end
   function frame:SetPoint(point, x, y)
     if type(x) ~= "table" then self.points[#self.points + 1] = { point, x or 0, y or 0 } end
   end
