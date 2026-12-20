@@ -48,9 +48,9 @@ describe("the profession window", function()
     return out
   end
 
+  -- As the Settings page's on/off switch saves
   local function Toggle(key, value)
-    MarketWallDB.cfg[key] = value
-    ns.Mobs.Invalidate()   -- as saving any setting does
+    ns.ui.SaveSetting(key, value)
   end
 
   before_each(function()
@@ -160,6 +160,22 @@ describe("the profession window", function()
     assert.is_nil(unavailable)
     assert.equal(630, ns.ProfessionPanel.Evaluation(LATE).profit)
     SCHEMATICS[LATE] = nil
+  end)
+
+  it("has a Professions group on the Settings rail whose reset turns both parts back on", function()
+    local group = ns.ui.settingGroups[#ns.ui.settingGroups]
+    assert.same({ "Professions", "professionPanel", "professionRowProfit" },
+      { group.title, group.settings[1].key, group.settings[2].key })
+    assert.equal(1, #ns.SettingsPage.Search("profit in recipe list"))
+
+    fire("ADDON_LOADED", "Blizzard_Professions")
+    Toggle("professionPanel", false)
+    Toggle("professionRowProfit", false)
+    assert.is_true(ns.SettingsPage.GroupChanged(group))
+    ns.SettingsPage.ResetGroup(group)
+    ns.Mobs.Invalidate()   -- as the page does after any change
+    assert.is_true(panel.shown)
+    assert.same({ "+6s 30c", "no data" }, Profits())
   end)
 
   it("narrows a long name to fit the profit, and gives back its width when the setting is off", function()
