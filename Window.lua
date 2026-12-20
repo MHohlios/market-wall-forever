@@ -80,12 +80,15 @@ local function Park()
   game:SetAlpha(0)
 end
 
+-- The game places its panels in offsets divided by their scale, so one placed while parked
+-- sits far off screen: place it again at its own scale
 local function Unpark()
   local game = AuctionHouseFrame
   if not parkedFrom or not game then return end
   game:SetScale(parkedFrom.scale)
   game:SetAlpha(parkedFrom.alpha)
   parkedFrom = nil
+  if UpdateUIPanelPositions then UpdateUIPanelPositions(game) end
 end
 
 function Win.IsGameParked() return parkedFrom ~= nil end   -- for specs
@@ -116,6 +119,17 @@ local function HookGameWindow()
   if game.HookScript then
     game:HookScript("OnShow", function()
       if MarketWallDB.ahWindow ~= GAME then Park() end
+    end)
+    game:HookScript("OnHide", Unpark)   -- so the game places it at its own scale next time
+  end
+  -- Right-clicking a bag item hands it to the game's sell frame, which locks it; while parked,
+  -- take it back and open it on MarketWall's Sell page instead
+  if game.SetPostItem and game.ClearPostItem then
+    hooksecurefunc(game, "SetPostItem", function(self, location)
+      if not parkedFrom or not C_AuctionHouse.IsSellItemValid(location, false) then return end
+      self:ClearPostItem()
+      local link = C_Item.GetItemLink(location)
+      ns.ShowSell(link and ns.PriceKey(link) or C_Item.GetItemID(location))
     end)
   end
   local button = CreateFrame("Button", "MarketWallSwitchButton", game, "UIPanelButtonTemplate")

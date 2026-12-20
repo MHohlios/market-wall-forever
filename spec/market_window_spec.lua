@@ -200,6 +200,48 @@ describe("MarketWall's auction house window", function()
     end)
   end)
 
+  describe("the parked game window", function()
+    it("is placed again at its own scale when shown, as the game placed it while parked", function()
+      local placed
+      _G.UpdateUIPanelPositions = function(frame) placed = { frame, frame.scale } end
+      OpenAuctionHouse()
+      ns.Window.ShowGame()
+      assert.same({ game, 1 }, placed)
+      _G.UpdateUIPanelPositions = nil
+    end)
+
+    it("leaves the auction house at its own scale, for the game to place it next time", function()
+      OpenAuctionHouse()
+      fire("AUCTION_HOUSE_CLOSED")
+      game:Hide()
+      assert.equal(1, game.scale)
+      assert.is_false(ns.Window.IsGameParked())
+    end)
+
+    it("hands a right-clicked bag item to MarketWall's Sell page instead of its own", function()
+      local cleared, sold
+      game.SetPostItem = function() end
+      game.ClearPostItem = function() cleared = true end
+      ns.ShowSell = function(key) sold = key end
+      _G.hooksecurefunc = function(object, name, hook)
+        local original = object[name]
+        object[name] = function(...) original(...) hook(...) end
+      end
+      _G.C_Item = { GetItemLink = function() return "|Hitem:2589::::::::|h" end, GetItemID = function() return 2589 end }
+      _G.C_AuctionHouse.IsSellItemValid = function() return true end
+      ns.PriceKey = function() return 2589 end
+      OpenAuctionHouse()
+      game:SetPostItem({})
+      assert.same({ true, 2589 }, { cleared, sold })
+
+      cleared, sold = nil, nil
+      ns.Window.ShowGame()
+      game:SetPostItem({})
+      assert.same({}, { cleared, sold })   -- the game's own window takes it as usual
+      _G.C_Item = nil
+    end)
+  end)
+
   describe("closing", function()
     before_each(OpenAuctionHouse)
 
