@@ -31,6 +31,7 @@ Professions.lua
 Quests.lua
 Sessions.lua
 UI.lua
+SettingsPage.lua
 PriceView.lua
 SellPricing.lua
 SellBags.lua

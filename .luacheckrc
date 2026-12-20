@@ -24,6 +24,7 @@ read_globals = {
   -- Namespaces and enums
   "C_AuctionHouse", "C_Container", "C_Item", "C_Timer", "C_TradeSkillUI", "C_UnitAuras",
   "Enum", "ItemLocation", "SOUNDKIT", "TooltipDataProcessor", "ChatFrameUtil",
+  "Settings",               -- Esc > Options > AddOns registers the Settings page
   -- Functions
   "CreateFrame", "GetBindingKey", "GetBuildInfo", "GetItemInfo", "GetMoney", "GetNormalizedRealmName", "GetRealmName",
   "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo", "GetSpellInfo",

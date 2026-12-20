@@ -39,6 +39,13 @@ A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
   smelted into bars or woven into bolts and sold (Dark Iron takes 8 ore a bar, cloth 2 to 5
   a bolt); a stack's worth at the best of these; then high/low against the median and the
   7-day trend. Hovering a mob shows its value per kill. See below.
+- **Settings**: on the Market tab's Settings page, and in Esc > Options > AddOns >
+  MarketWall away from the auction house; a change in one shows in the other. Pick a group
+  from the rail on the left, or type in its search box to find settings by words in their
+  name or description, across every group. Each setting shows its description under its
+  name. A changed setting shows its default in gold; click it to restore that default. A
+  gold dot marks a group with changed settings, and **Reset this group** restores its
+  defaults, except Salvager's mode and bonus, which were imported once from Disenchantry.
 
 Every recommendation, from the tooltip's best outlet to the Sell page's groups, mob values
 and farm sessions, counts the cut and a one-unit deposit at your Sell page duration. A thin
@@ -85,7 +92,8 @@ after quitting and restarting the game. The item search window added `PriceView.
 `Search.lua` and `Minimap.lua`, so restart the game once after updating to it. The
 crafting data added `Crafting.lua`, `Recipes/Tailoring.lua` and `Professions.lua`, so restart
 once more after updating to it. Vendor marks added `VendorMarks.lua`, so restart again after
-updating to them.
+updating to them. The Settings page added `SettingsPage.lua`, so restart once more after
+updating to it.
 
 ## Item search
 
@@ -162,8 +170,8 @@ The **Ledger** view sums up income, spending and net for a week or a month, for 
 character or all of them, shows each day's net gold as a bar, and lists income and
 spending by source. Gold changes it can't attribute go to Other, and gold that changed
 while MarketWall wasn't running to Unrecorded, so it always matches your gold. Settings
-has the Salvager and Salvager bonus rows under Disenchant; Reset to defaults keeps them, as
-they were imported once from Disenchantry.
+has the Salvager and Salvager bonus rows under Disenchant; Reset this group keeps them, as
+they were imported once from Disenchantry, though a row's own reset restores its default.
 
 These views added `LedgerView.lua`, `SessionsView.lua` and `SessionTracker.lua`, and the
 recording added `Ledger.lua`, `Quests.lua` and `Sessions.lua`, so restart the game once
@@ -227,7 +235,7 @@ nothing. A sound plays when a search finds units to buy.
   if no unit is over your price, otherwise it cancels and says why on the button. With
   Leave bait it also cancels unless every unit is at the bait price, since any other
   quote means the supply changed and the purchase could take the bait.
-- By default the confirm is its own press. Untick **Confirm each purchase** under Bait Detect in
+- By default the confirm is its own press. Turn off **Confirm each purchase** under Bait Detect in
   Settings to confirm right after the quote, if the game allows that without a key press.
 - Every purchase through MarketWall is logged with its time, item, units, unit price
   and total.

@@ -34,14 +34,8 @@ ns.cfgDefaults = {
   mobMinKills = 10,        -- seen kills under this flag a mob's values as rough
 }
 
--- Settings Reset to defaults leaves alone: imported once from Disenchantry, which never imports again
+-- Settings Reset this group leaves alone: imported once from Disenchantry, which never imports again
 ns.KEPT_ON_RESET = { salvagerMode = true, salvagerBonus = true }
-
-function ns.ResetSettings(cfg)
-  for key in pairs(cfg) do
-    if not ns.KEPT_ON_RESET[key] then cfg[key] = nil end
-  end
-end
 
 -- The last bag index to scan for "all my bags": the backpack, the equipped bags and the reagent bag. Never the bank.
 function ns.LastBagIndex()
