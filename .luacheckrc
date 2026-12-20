@@ -42,6 +42,8 @@ read_globals = {
   -- The game's bags, which VendorMarks.lua marks while a merchant is open
   "ContainerFrame_Update", "ContainerFrameCombinedBags", "NUM_CONTAINER_FRAMES",
   "Baganator",              -- only to add the vendor mark to its bags, when it is installed
+  -- The game's profession window, which ProfessionPanel.lua docks its panel to
+  "ProfessionsFrame", "ScrollUtil",
   -- Disenchantry's SavedVariables, imported at login (DisenchantLog.lua)
   "DisenchantryDB",
 }

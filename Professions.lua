@@ -97,20 +97,6 @@ end
 -- C_TradeSkillUI's relative difficulty (Enum.TradeskillRelativeDifficulty) as skill colours
 local RELATIVE_COLOURS = { [0] = Crafting.ORANGE, [1] = Crafting.YELLOW, [2] = Crafting.GREEN, [3] = Crafting.GREY }
 
--- A schematic's required reagents as { id, count }, nil while one is not readable
-local function ReadReagents(schematic)
-  local reagents = {}
-  for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
-    if slot.required ~= false then
-      local reagent = type(slot.reagents) == "table" and slot.reagents[1]
-      local id, count = reagent and reagent.itemID, slot.quantityRequired
-      if not (id and count) then return nil end
-      reagents[#reagents + 1] = { id, count }
-    end
-  end
-  return reagents
-end
-
 -- Modern: one recipe. Its product and recipe when learned and readable; nil when not learned or
 -- while its schematic loads; false when it makes no item, such as an enchant.
 local function ReadModernRecipe(recipeID)
@@ -118,13 +104,11 @@ local function ReadModernRecipe(recipeID)
   if type(info) ~= "table" or not info.learned then return nil end
   local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
   if type(schematic) ~= "table" then return nil end
-  local product = schematic.outputItemID
-  if not product then return false end
-  local reagents = ReadReagents(schematic)
-  if not reagents then return nil end
-  local low = schematic.quantityMin or 1
-  return product, { name = info.name, made = (low + (schematic.quantityMax or low)) / 2, reagents = reagents,
-    colour = RELATIVE_COLOURS[info.relativeDifficulty] }
+  local recipe = Crafting.FromSchematic(schematic)
+  if not recipe then return recipe end
+  local product = recipe.product
+  recipe.product, recipe.name, recipe.colour = nil, info.name, RELATIVE_COLOURS[info.relativeDifficulty]
+  return product, recipe
 end
 
 -- Like ReadWindow; false when every learned recipe read makes no item

@@ -1222,6 +1222,12 @@ local SETTING_GROUPS = {
     { key = "minimapButton", label = "Minimap button", kind = "bool",
       tip = "Show the MW button on the minimap, which opens the item search window. /mw minimap does the same." },
   } },
+  { title = "Professions", subtitle = "What MarketWall adds to the game's profession window.", settings = {
+    { key = "professionPanel", label = "Profession panel", kind = "bool",
+      tip = "Show MarketWall's cost panel beside the game's profession window: the selected recipe's sale price, reagent costs, profit and missing reagents." },
+    { key = "professionRowProfit", label = "Profit in recipe list", kind = "bool",
+      tip = "Show each recipe's profit per craft at the right of its row in the game's profession window." },
+  } },
 }
 ui.settingGroups = SETTING_GROUPS
 

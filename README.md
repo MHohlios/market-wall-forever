@@ -188,7 +188,7 @@ bundled Classic table) or **All**. Hide thin markets, hide losses, or filter by 
 column title to sort by it.
 
 Each row has the skill it needs in its skill-up colour at your skill (red when above it), the
-mats cost (vendor-sold reagents at the vendor's price, the rest at their wall), what a craft
+mats cost (each reagent at the cheaper of a vendor's price and its wall), what a craft
 sells for after the cut and deposit through its best outlet (DE when disenchanting pays most),
 the profit and margin, and the market: Deep, Steady or Thin by the units listed in your scans,
 since the auction house reports no sales. Learnable adds where the recipe is learned, the
@@ -202,6 +202,32 @@ reads them again whenever the window updates. On the Market tab, clicking a lear
 taught by a pattern opens the pattern's item page, which loads its live listings. Buying
 it is your own press, as everywhere else. The guide added `CraftingView.lua`, so restart the
 game once after updating to it.
+
+## In the profession window
+
+The game's profession window keeps working as it always does; MarketWall only adds to it.
+
+- **Recipe list**: each recipe row ends with its profit per craft, green when positive, red
+  when negative, or grey "no data" when MarketWall has no price for the product or a reagent.
+- **Cost panel**: a MarketWall panel docked to the right of the window, shown while the
+  recipes page is open, for the selected recipe. It shows what the product sells for (its
+  wall, what's left after the auction house cut and deposit, and its market: Deep, Steady,
+  Thin or No data, with the units listed); each reagent with its count, how many you have
+  (bags, bank and purchases waiting in the mail), its price each and whether that's the
+  auction house or a vendor, whichever is cheaper; the cost and profit per craft, with
+  "Or disenchant" when disenchanting the product pays more than selling it. Type a number of
+  crafts to see their profit and which reagents you're short.
+- **Add missing reagents to Shopping** puts each reagent you're short for that many crafts
+  on the Shopping list: its Keep rises to what the crafts need (never below the Keep it had)
+  with Restock on, ready for Buy next. A Keep All rule is left alone. One chat line says what
+  was added.
+
+Both read the recipe from the window itself, so every profession works, not only those with a
+bundled table, and both price it as the Crafting guide does, so the numbers match its rows.
+Where disenchanting pays more, the list's profit and the guide's count it, as the panel's
+"Or disenchant" row does. **Profession panel** and **Profit in recipe list**, under
+Professions in Settings, turn each part off or on at once. This added `ProfessionPanel.lua`,
+so restart the game once after updating to it.
 
 ## Bait Detect
 

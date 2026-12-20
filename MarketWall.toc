@@ -43,6 +43,7 @@ SessionsView.lua
 CraftingView.lua
 ShoppingView.lua
 BuyView.lua
+ProfessionPanel.lua
 Search.lua
 Minimap.lua
 SessionTracker.lua
