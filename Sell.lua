@@ -39,7 +39,6 @@ local AUCTION_COLUMNS = {
   { "Running total", 110, "RIGHT", "Units listed at this price or cheaper." },
   { "", 150, "RIGHT", cellTip = true },
 }
-local NOTE_TIP = "Wall: the price level with real supply behind it. Bait?: a few units far under the wall, posted so others copy the price, with the copies posted since. Your price: the level Price each matches."
 
 local page
 local selectedID
@@ -249,9 +248,7 @@ StaticPopupDialogs["MARKETWALL_CONFIRM_POST"] = {
 -------------------------------------------------------------------------------
 
 local function LoadListings(id, force)
-  local held = ns.ladders[id]
-  local stale = not held or held.kind == "scan" or time() - held.t > 30
-  if ns.CanTrade() and not ns.scanState.running and not ns.fullScanRunning and (force or stale) then
+  if ns.CanTrade() and not ns.scanState.running and not ns.fullScanRunning and (force or ns.ListingsStale(ns.ladders[id])) then
     ns.StartWatchScan({ id })
   end
 end
@@ -291,22 +288,14 @@ end
 
 local function RefreshAuctions(id)
   local held = ns.ladders[id]
-  local rows = {}
   local price = ReadPrice()
-  local wall = PV.LiveWall(id)
-  local bait = ns.R().bait[id]
-  local running, yours = 0, nil
-  for _, tier in ipairs(held and held.ladder or {}) do
-    running = running + tier.q
-    local here = not yours and price and tier.p >= price
-    if here then yours = #rows + 1 end
-    local note = P.AuctionNote(tier, wall, bait, price)
-    rows[#rows + 1] = {
-      price = tier.p,
-      highlight = here,
-      cells = { ns.Money(tier.p), tostring(tier.q), GREY .. running .. "|r", note },
-      cellTips = note ~= "" and { [4] = NOTE_TIP } or nil,
-    }
+  local rows = P.ListingRows(held and held.ladder, PV.LiveWall(id), ns.R().bait[id], price)
+  local yours
+  for i, row in ipairs(rows) do
+    if price and row.price >= price then
+      row.highlight, yours = true, i
+      break
+    end
   end
   local more = #rows - LIST_ROWS
   -- where your price would sit stays in view, as the last row, when it is past the cheapest levels

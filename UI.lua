@@ -1401,14 +1401,15 @@ function ui.Show(view)
   ui.view = view
   if not ui.frame then return end
   local isItem, isSettings, isSell, isBait, isCrafting = (view == "item"), (view == "settings"), (view == "sell"), (view == "bait"), (view == "crafting")
-  local isShopping = view == "shopping"
-  local isList = not isItem and not isSettings and not isSell and not isBait and not isCrafting and not isShopping
+  local isShopping, isBuy = view == "shopping", view == "buy"
+  local isList = not isItem and not isSettings and not isSell and not isBait and not isCrafting and not isShopping and not isBuy
   ui.item:SetShown(isItem)
   ui.settings:SetShown(isSettings)
   ui.sell:SetShown(isSell)
   ui.bait:SetShown(isBait)
   ui.crafting:SetShown(isCrafting)
   ui.shopping:SetShown(isShopping)
+  ui.buy:SetShown(isBuy)
   ui.list:SetShown(isList)
   for name, row in pairs(ui.tune) do row:SetShown(name == view) end
   ui.list:ClearAllPoints()
@@ -1526,6 +1527,8 @@ function ns.RefreshUI()
     ui.crafting:Refresh()
   elseif view == "shopping" then
     ui.shopping:Refresh()
+  elseif view == "buy" then
+    ui.buy:Refresh()
   elseif view == "watch" then
     RefreshWatch()
   elseif view == "snipes" then
@@ -1633,7 +1636,7 @@ local function Build()
   -- the tabs start right of the auction house portrait, which covers the frame's top-left corner
   ui.nav = MakeTabRow(f, PORTRAIT_CLEAR, TAB_BOTTOM, {
     { key = "watch", label = "Watchlist" }, { key = "snipes", label = "Snipes" }, { key = "dips", label = "Dips" },
-    { key = "disenchant", label = "Disenchant" }, { key = "bait", label = "Bait Detect" }, { key = "sell", label = "Sell" },
+    { key = "disenchant", label = "Disenchant" }, { key = "bait", label = "Bait" }, { key = "buy", label = "Buy" }, { key = "sell", label = "Sell" },
     { key = "shopping", label = "Shopping" }, { key = "crafting", label = "Crafting" }, { key = "settings", label = "Settings" },
   }, ui.Show)
 
@@ -1735,6 +1738,8 @@ local function Build()
   ui.crafting:Hide()
   ui.shopping = ns.ShoppingView.Build(f)
   ui.shopping:Hide()
+  ui.buy = ns.BuyView.Build(f)
+  ui.buy:Hide()
 
   -- item names and icons arrive late; redraw at most twice a second while that happens.
   -- The same tick keeps the status line and the cooldown on the Full scan button current.

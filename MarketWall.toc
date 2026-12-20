@@ -42,6 +42,7 @@ LedgerView.lua
 SessionsView.lua
 CraftingView.lua
 ShoppingView.lua
+BuyView.lua
 Search.lua
 Minimap.lua
 SessionTracker.lua
