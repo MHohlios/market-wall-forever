@@ -1,6 +1,7 @@
 # MarketWall
 
-A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
+A World of Warcraft (Forever) auction house addon. The auction house opens in MarketWall's
+own window (see [The MarketWall window](#the-marketwall-window)), with:
 
 - **Watchlist, Snipes and Dips** built on each item's wall price: the lowest price
   level with real supply behind it, tracked over time.
@@ -41,7 +42,7 @@ A World of Warcraft (Forever) auction house addon. It adds a Market tab with:
   smelted into bars or woven into bolts and sold (Dark Iron takes 8 ore a bar, cloth 2 to 5
   a bolt); a stack's worth at the best of these; then high/low against the median and the
   7-day trend. Hovering a mob shows its value per kill. See below.
-- **Settings**: on the Market tab's Settings page, and in Esc > Options > AddOns >
+- **Settings**: on the window's Settings page, and in Esc > Options > AddOns >
   MarketWall away from the auction house; a change in one shows in the other. Pick a group
   from the rail on the left, or type in its search box to find settings by words in their
   name or description, across every group. Each setting shows its description under its
@@ -85,8 +86,8 @@ are up, so rare gear gets a rough price too. An unwatched item's days older than
 into weekly points, kept for a year; a watched item keeps a year of days.
 
 At the neutral auction house (Gadgetzan, Booty Bay, Everlook) MarketWall saves nothing and
-its scan, search, buy and post buttons are off; the game's own auction house window works
-as usual.
+its scan, search, buy and post buttons are off; **Blizzard AH** switches to the game's own
+auction house window, which works as usual.
 
 **New files need a full client restart.** `/reload` picks up edits to files the game
 already knows, but a new file in `MarketWall.toc`, or a new `Bindings.xml`, loads only
@@ -95,7 +96,28 @@ after quitting and restarting the game. The item search window added `PriceView.
 crafting data added `Crafting.lua`, `Recipes/Tailoring.lua` and `Professions.lua`, so restart
 once more after updating to it. Vendor marks added `VendorMarks.lua`, so restart again after
 updating to them. The Settings page added `SettingsPage.lua`, so restart once more after
+updating to it. MarketWall's own window added `Window.lua`, so restart once more after
 updating to it.
+
+## The MarketWall window
+
+Talking to an auctioneer opens MarketWall's window in place of the game's auction house
+window. The auction house stays open behind it, so scans, buys and posts work as before.
+The × or Escape closes the window and the auction house; walking away closes both too.
+Drag the window by its header to move it; it opens where you left it.
+
+- **Header**: the last full scan and how many items have prices, **Scan watchlist** and
+  **Full scan**, and your gold.
+- **Rail**: the pages in groups. **Find**: Watchlist, Snipes, Dips and Bait. **Buy**:
+  Search (the Buy page) and Shopping. **Sell**: Sell and Disenchant. **Make**: Crafting.
+  Settings sits at the bottom. Snipes shows how many snipes its list has, and Shopping how
+  many items are short; a badge hides at 0.
+- **Footer**: the status line, with scan progress.
+
+For what MarketWall doesn't do yet, such as your auctions, cancelling and browsing by
+category, **Blizzard AH** at the bottom of the rail switches to the game's window. Its
+**MarketWall** button, on the top bar, switches back. The auction house opens in whichever
+window you used last.
 
 ## Item search
 
@@ -181,7 +203,7 @@ after updating to them.
 
 ## Crafting guide
 
-The **Crafting** tab in the search window and on the Market tab lists
+The **Crafting** tab in the search window and the Crafting page in MarketWall's window list
 a profession's recipes at your saved wall prices, most profit per craft first. Pick the
 profession, then **Known** (your recipes), **Learnable** (recipes you don't know yet, from a
 bundled Classic table) or **All**. Hide thin markets, hide losses, or filter by name; click a
@@ -198,7 +220,7 @@ source and the count in your bags; the product's vendor, market and disenchant v
 the best marked; and its listings, days seen in the last week and its 7-day trend.
 
 Open your profession window once on each character so MarketWall can read its recipes; it
-reads them again whenever the window updates. On the Market tab, clicking a learnable recipe
+reads them again whenever the window updates. In MarketWall's window, clicking a learnable recipe
 taught by a pattern opens the pattern's item page, which loads its live listings. Buying
 it is your own press, as everywhere else. The guide added `CraftingView.lua`, so restart the
 game once after updating to it.
@@ -299,8 +321,8 @@ three searches.
   have plus N, with Restock on. An item that already has a keep rule, Keep All or any other,
   keeps it unchanged.
 
-With ten tabs the Bait Detect tab reads **Bait**, so the row fits the Market tab. The tab
-added `BuyView.lua`, so restart the game once after updating to it.
+On the rail the Buy page reads **Search**. It added `BuyView.lua`, so restart the game once
+after updating to it.
 
 ## Shopping and keep list
 

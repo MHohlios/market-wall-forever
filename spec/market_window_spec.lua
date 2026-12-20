@@ -1,0 +1,309 @@
+local addon = require("spec.helpers.addon")
+
+-- Tracks Show and Hide the way the game does, so a test can ask which window is on screen. A
+-- window also runs OnShow and OnHide on a change; the pages inside skip theirs.
+local function Showable(frame, window)
+  frame = frame or { scripts = {} }
+  frame.shown = false
+  function frame:Show()
+    if self.shown then return end
+    self.shown = true
+    if window and self.scripts.OnShow then self.scripts.OnShow(self) end
+  end
+  function frame:Hide()
+    if not self.shown then return end
+    self.shown = false
+    if window and self.scripts.OnHide then self.scripts.OnHide(self) end
+  end
+  function frame:SetShown(shown) if shown then self:Show() else self:Hide() end end
+  function frame:IsShown() return self.shown end
+  return frame
+end
+
+-- The game's auction house window: hiding it closes the auction house, as its OnHide does
+local function GameWindow()
+  local game = Showable(nil, true)
+  game.scale, game.alpha, game.CloseButton = 1, 1, {}
+  function game:GetScale() return self.scale end
+  function game:SetScale(scale) self.scale = scale end
+  function game:GetAlpha() return self.alpha end
+  function game:SetAlpha(alpha) self.alpha = alpha end
+  function game:HookScript(name, hook)
+    local original = self.scripts[name]
+    self.scripts[name] = function(...)
+      if original then original(...) end
+      hook(...)
+    end
+  end
+  return game
+end
+
+describe("MarketWall's auction house window", function()
+  local ns, fire, closes, game
+
+  local function Window() return ns.ui.frame end
+  local function GameVisible() return game:IsShown() and game.scale == 1 and game.alpha == 1 end
+  local function OpenAuctionHouse()
+    fire("AUCTION_HOUSE_SHOW")
+    game:Show()   -- the game shows its window after the event
+  end
+
+  before_each(function()
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    ns.MaybeAutoScan = function() end   -- not under test
+    ns.StartWatchScan = function() end   -- an item page's live listings
+    closes = 0
+    game = GameWindow()
+    _G.AuctionHouseFrame = game
+    _G.C_AuctionHouse = { CloseAuctionHouse = function()
+      closes = closes + 1
+      fire("AUCTION_HOUSE_CLOSED")
+    end }
+    _G.UIParent, _G.UISpecialFrames, _G.GetMoney = {}, {}, function() return 0 end
+
+    -- Building the window needs frames whose Create* methods return more frames
+    local plainFrame = CreateFrame
+    local function NewPageFrame(kind, name, ...)
+      local frame = Showable(plainFrame(kind, name, ...), name == "MarketWallFrame")
+      for _, method in ipairs({ "CreateTexture", "CreateFontString" }) do
+        frame[method] = function() return NewPageFrame() end
+      end
+      return frame
+    end
+    _G.CreateFrame = NewPageFrame
+  end)
+
+  after_each(function()
+    _G.AuctionHouseFrame, _G.C_AuctionHouse, _G.UIParent, _G.UISpecialFrames, _G.GetMoney = nil, nil, nil, nil, nil
+  end)
+
+  describe("its rail", function()
+    it("groups the pages as Find, Buy, Sell and Make, with Settings at the bottom", function()
+      local groups = {}
+      for _, group in ipairs(ns.Window.RAIL) do
+        local keys = {}
+        for _, page in ipairs(group.pages) do keys[#keys + 1] = page.key end
+        groups[#groups + 1] = { group.title, keys }
+      end
+      assert.same({
+        { "Find", { "watch", "snipes", "dips", "bait" } },
+        { "Buy", { "buy", "shopping" } },
+        { "Sell", { "sell", "disenchant" } },
+        { "Make", { "crafting" } },
+      }, groups)
+      assert.equal("settings", ns.Window.RAIL_BOTTOM.key)
+    end)
+
+    it("opens each page by its key", function()
+      OpenAuctionHouse()
+      ns.RefreshUI = function() end   -- drawing each page is not under test
+      for key, entry in pairs(Window().rail) do
+        entry.scripts.OnClick(entry)
+        assert.equal(key, ns.ui.view)
+      end
+    end)
+
+    it("keeps the list an item page came from selected, and leads back to it", function()
+      OpenAuctionHouse()
+      local snipes = Window().rail.snipes
+      snipes.scripts.OnClick(snipes)
+      ns.ui.ShowItem(2589)
+      assert.equal("item", ns.ui.view)
+      assert.is_true(snipes.on.shown)
+      snipes.scripts.OnClick(snipes)
+      assert.equal("snipes", ns.ui.view)
+    end)
+  end)
+
+  describe("its badges", function()
+    local have
+
+    before_each(function()
+      have = {}
+      _G.GetItemCount = function(id) return have[id] or 0 end
+      ns.ui.SnipeData = function() return { {}, {}, {} } end
+    end)
+
+    after_each(function() _G.GetItemCount = nil end)
+
+    it("count the Snipes page's snipes and the Shopping items still short", function()
+      local list = ns.R().shopping
+      list[1] = { keep = 5, restock = true, added = 1 }    -- short 5
+      list[2] = { keep = 2, restock = true, added = 2 }    -- stocked
+      list[3] = { keep = 9, restock = false, added = 3 }   -- kept, never bought
+      have[2] = 2
+      assert.same({ snipes = 3, shopping = 1 }, ns.Window.Badges())
+    end)
+
+    it("hide at 0", function()
+      ns.ui.SnipeData = function() return {} end
+      OpenAuctionHouse()
+      ns.UpdateStatus()
+      assert.is_false(Window().rail.snipes.badge.shown)
+      assert.is_false(Window().rail.shopping.badge.shown)
+      ns.ui.SnipeData = function() return { {} } end
+      ns.UpdateStatus()
+      assert.is_true(Window().rail.snipes.badge.shown)
+    end)
+  end)
+
+  describe("opening with the auction house", function()
+    it("shows MarketWall's window, with the game's hidden but still open", function()
+      OpenAuctionHouse()
+      assert.is_true(Window():IsShown())
+      assert.is_true(game:IsShown())
+      assert.is_false(GameVisible())
+      assert.equal(0, closes)
+    end)
+
+    it("shows the game's window when it was used last", function()
+      MarketWallDB.ahWindow = "blizzard"
+      OpenAuctionHouse()
+      assert.is_false(Window():IsShown())
+      assert.is_true(GameVisible())
+    end)
+
+    it("remembers each switch for the next visit", function()
+      OpenAuctionHouse()
+      local blizzard = ns.Window.ShowGame
+      blizzard()
+      assert.is_true(GameVisible())
+      assert.is_false(Window():IsShown())
+      assert.equal(0, closes)   -- handing over keeps the auction house open
+      fire("AUCTION_HOUSE_CLOSED")
+      game:Hide()
+
+      OpenAuctionHouse()
+      assert.is_true(GameVisible())
+      ns.Window.ShowOurs()
+      assert.is_true(Window():IsShown())
+      assert.is_false(GameVisible())
+      fire("AUCTION_HOUSE_CLOSED")
+      game:Hide()
+
+      OpenAuctionHouse()
+      assert.is_true(Window():IsShown())
+      assert.is_false(GameVisible())
+    end)
+
+    it("waits for the game's window to load", function()
+      local later
+      _G.C_Timer = { After = function(_, fn) later = fn end }
+      _G.AuctionHouseFrame = nil
+      fire("AUCTION_HOUSE_SHOW")
+      assert.is_nil(Window())
+      _G.AuctionHouseFrame = game
+      later()
+      assert.is_true(Window():IsShown())
+      _G.C_Timer = nil
+    end)
+  end)
+
+  describe("closing", function()
+    before_each(OpenAuctionHouse)
+
+    it("closes the auction house on × or Escape", function()
+      Window():Hide()
+      assert.equal(1, closes)
+      assert.is_false(ns.ahOpen)
+    end)
+
+    it("hides the window when walking away", function()
+      fire("AUCTION_HOUSE_CLOSED")
+      assert.is_false(Window():IsShown())
+      assert.equal(0, closes)
+    end)
+  end)
+
+  describe("ui.Show", function()
+    before_each(OpenAuctionHouse)
+
+    it("opens MarketWall's window first while the game's is in use", function()
+      ns.Window.ShowGame()
+      ns.ui.Show("dips")
+      assert.is_true(Window():IsShown())
+      assert.is_false(GameVisible())
+      assert.equal("dips", ns.ui.view)
+      assert.is_true(ns.ui.tune.dips:IsShown())
+    end)
+
+    it("leaves the window closed away from the auction house", function()
+      fire("AUCTION_HOUSE_CLOSED")
+      ns.ui.Show("settings")
+      assert.is_false(Window():IsShown())
+      assert.equal("settings", ns.ui.view)
+    end)
+  end)
+
+  describe("lists with nothing to show", function()
+    local function EmptyOf(view)
+      ns.ui.Show(view)
+      return addon.Plain(ns.ui.list.emptyText)
+    end
+
+    before_each(OpenAuctionHouse)
+
+    it("invite a first watchlist item", function()
+      assert.equal("Your watchlist is empty.\nAdd items you buy or sell often, and MarketWall tells you when to buy and when to sell.",
+        EmptyOf("watch"))
+    end)
+
+    it("ask for a full scan before there is one", function()
+      assert.equal("Run a full scan to look for listings priced under the wall.", EmptyOf("snipes"))
+      assert.equal("Run a full scan. Dips compare today's wall price with each item's own history.", EmptyOf("dips"))
+      assert.equal("Run a full scan to look for gear listed under its disenchant value.", EmptyOf("disenchant"))
+    end)
+
+    it("say a full scan this session found none", function()
+      ns.lastFullScan = time()
+      assert.equal("No snipes in the last full scan.", EmptyOf("snipes"))
+      assert.equal("No dips in the last full scan.", EmptyOf("dips"))
+      assert.equal("No disenchant deals in the last full scan.", EmptyOf("disenchant"))
+    end)
+
+    it("say a full scan from an earlier session is not loaded", function()
+      ns.R().lastFull = time() - 7200
+      assert.equal("Results are from this session only.\nRun a full scan to refresh the list. Last full scan: 2h ago.",
+        EmptyOf("snipes"))
+    end)
+  end)
+
+  describe("the watchlist's Add row", function()
+    local printed
+
+    local function Type(text)
+      local box = ns.ui.addBox
+      box.text = text
+      function box:GetText() return self.text end
+      function box:SetText(value) self.text = value end
+    end
+
+    before_each(function()
+      OpenAuctionHouse()
+      ns.ui.Show("watch")
+      printed = nil
+      ns.Print = function(text) printed = text end
+    end)
+
+    it("shows only on the watchlist", function()
+      assert.is_true(ns.ui.footer:IsShown())
+      ns.ui.Show("snipes")
+      assert.is_false(ns.ui.footer:IsShown())
+    end)
+
+    it("opens the typed item's page on Enter and clears the box", function()
+      ns.R().names[2589] = "Linen Cloth"
+      Type("linen cloth")
+      ns.ui.addBox.scripts.OnEnterPressed(ns.ui.addBox)
+      assert.same({ "item", 2589, "" }, { ns.ui.view, ns.ui.itemID, ns.ui.addBox.text })
+    end)
+
+    it("keeps the text and says so when no item matches", function()
+      Type("no such item")
+      ns.ui.addBox.scripts.OnEnterPressed(ns.ui.addBox)
+      assert.same({ "watch", "no such item" }, { ns.ui.view, ns.ui.addBox.text })
+      assert.truthy(printed)
+    end)
+  end)
+end)

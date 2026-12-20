@@ -1,8 +1,8 @@
 local addon = require("spec.helpers.addon")
 
--- The Market tab's frame: the auction house window (800 x 538) inset 4 at the sides, 24 at the
--- top and 27 at the bottom (UI.lua's Build)
-local PAGE_WIDTH, PAGE_HEIGHT = 792, 487
+-- The frame the pages go on (Window.lua): the 1000 x 620 window right of its 170 px rail, from
+-- 6 above its top, as the pages start lower, down to its 25 px footer
+local PAGE_WIDTH, PAGE_HEIGHT = 830, 601
 
 describe("Sell page layout", function()
   local page, regions
@@ -26,7 +26,7 @@ describe("Sell page layout", function()
     end
   end)
 
-  it("keeps every sized block inside the Market tab frame", function()
+  it("keeps every sized block inside the window's page area", function()
     for _, region in ipairs(regions) do
       local anchor = region.points[1]
       if region.width and region.height and anchor and anchor[1] == "TOPLEFT" then
