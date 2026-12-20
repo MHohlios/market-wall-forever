@@ -1551,6 +1551,7 @@ function ns.RefreshUI()
     RefreshDisenchant()
   end
   if ui.tune[view] then RefreshTune(ui.tune[view]) end
+  ns.Window.RefreshBadges()
   ns.UpdateStatus()
 end
 
@@ -1592,7 +1593,7 @@ local function ShowNeutralNote(shown)
 end
 
 -- Status line, progress bar, the scan buttons and the Full scan button's cooldown, and the
--- window's header and badges
+-- window's header
 function ns.UpdateStatus()
   if not ui.status then return end
   local busy = ns.scanState.running or ns.fullScanRunning
@@ -1623,7 +1624,7 @@ function ns.UpdateStatus()
     ui.fullButton:SetText("Full scan")
     ui.fullButton:Enable()
   end
-  ns.Window.Refresh()
+  ns.Window.RefreshHeader()
 end
 
 local function Build()
@@ -1723,14 +1724,8 @@ local function Build()
   OnLinkInsert(ui.addBox, function(link) ui.addBox:SetText(link) end)
 end
 
--- The auction house opened: MarketWall's window or the game's, whichever was used last. The
--- game's window loads with the first auction house of a session, so wait for it.
+-- The auction house opened: MarketWall's window or the game's, whichever was used last
 function ns.OnAuctionHouseShow()
-  if not AuctionHouseFrame then
-    C_Timer.After(0.2, ns.OnAuctionHouseShow)
-    return
-  end
-  if not ns.ahOpen then return end   -- walked away while it loaded
   if not ui.frame then Build() end
   ns.Window.Open()
   ns.MaybeAutoScan()

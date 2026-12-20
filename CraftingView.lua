@@ -1,6 +1,6 @@
 -- MarketWall: the crafting guide. Every recipe of a profession at saved wall prices (Professions.Guide),
 -- most profit first, with a breakdown of the selected one. One panel, built in two places: the
--- search window's Crafting tab and the Market tab's Crafting tab. It only recommends: buying a
+-- search window's Crafting tab and the Crafting page in MarketWall's window. It only recommends: buying a
 -- pattern is the item page's own manual flow.
 local _, ns = ...
 local Crafting, Outlet, PV = ns.Crafting, ns.Outlet, ns.PriceView

@@ -1,4 +1,4 @@
--- MarketWall: the Buy tab on the Market tab. Searches the auction house by name, as the game's
+-- MarketWall: the Buy page (Search on the window's rail). Searches the auction house by name, as the game's
 -- Browse tab does, so it finds every item listed. Left: the results. Right: the picked item's
 -- live listings and Buy N at most X each, which buys through ns.BuyUnder (Buy.lua).
 local _, ns = ...
@@ -13,7 +13,7 @@ local SORTS = { { sortOrder = 0, reverseSort = false } }   -- by price, as Scan.
 -- every quality, as the Browse tab searches by default
 local QUALITIES = { "PoorQuality", "CommonQuality", "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality" }
 
--- The page is about 782 x 480 below the navigation row, as the Sell page's
+-- The page is 782 x 480 in the window's page area, as the Sell page is
 local WIDTH, HEIGHT = 782, 480
 local SEARCH_Y, PANEL_TOP = -52, -80
 local PANEL_HEIGHT = HEIGHT + PANEL_TOP

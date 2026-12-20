@@ -127,7 +127,7 @@ end
 P.SetColor, P.Fill, P.Border, P.Text = SetColor, Fill, Border, Text   -- for the window around the pages (Window.lua)
 
 -------------------------------------------------------------------------------
--- Controls: each saves, then Changed() redraws every Settings page and the Market tab
+-- Controls: each saves, then Changed() redraws every Settings page and MarketWall's window
 -------------------------------------------------------------------------------
 local pages = {}
 
@@ -195,7 +195,7 @@ local function Segments(row, def)
   return segments, width
 end
 
--- The Market tab's value box, ui.SettingEdit, with its template art swapped for a flat box
+-- The window's value box, ui.SettingEdit, with its template art swapped for a flat box
 local function ValueBox(row, def)
   local edit = ns.ui.SettingEdit(row, def, Changed)
   for _, region in ipairs({ edit:GetRegions() }) do

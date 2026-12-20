@@ -91,14 +91,16 @@ local function Unpark()
   if UpdateUIPanelPositions then UpdateUIPanelPositions(game) end
 end
 
-function Win.IsGameParked() return parkedFrom ~= nil end   -- for specs
-
 local handingOver   -- set while ours hides for the game's window, which keeps the auction house open
+
+local function ShowWindow()
+  Park()
+  ns.ui.frame:Show()
+end
 
 function Win.ShowOurs()
   MarketWallDB.ahWindow = nil
-  Park()
-  ns.ui.frame:Show()
+  ShowWindow()
 end
 
 function Win.ShowGame()
@@ -143,10 +145,23 @@ local function HookGameWindow()
   button:SetScript("OnClick", Win.ShowOurs)
 end
 
--- The auction house opened: the window used last
-function Win.Open()
+-- The game's window loads with the first auction house of a session, maybe after the event:
+-- wait for it while the auction house stays open, then hook it and show the window used last
+local function AwaitGameWindow()
+  if not ns.ahOpen then return end
+  if not AuctionHouseFrame then
+    C_Timer.After(0.2, AwaitGameWindow)
+    return
+  end
   HookGameWindow()
-  if MarketWallDB.ahWindow == GAME then Win.ShowGame() else Win.ShowOurs() end
+  if MarketWallDB.ahWindow == GAME then Win.ShowGame() else Park() end
+end
+
+-- The auction house opened: the window used last. Ours shows at once, even when the game's
+-- never loads; the game's shows once it has.
+function Win.Open()
+  if MarketWallDB.ahWindow ~= GAME or not AuctionHouseFrame then ShowWindow() end
+  AwaitGameWindow()
 end
 
 -- Walking away closes the auction house; ours goes with it
@@ -391,10 +406,16 @@ function Win.Select(view)
   end
 end
 
--- Header note, gold and badges, kept current by the window's tick
-function Win.Refresh()
+-- Header note and gold, kept current by the window's tick
+function Win.RefreshHeader()
   if not window then return end
   window.header.note:SetText(Win.ScanNote())
   window.header.gold:SetText(ns.Money(GetMoney()))
+end
+
+-- The badges, recounted with each redraw: after a scan, a threshold change, a Shopping change
+-- or a bag update, not on every tick
+function Win.RefreshBadges()
+  if not window then return end
   for key, count in pairs(Win.Badges()) do window.rail[key].badge:SetCount(count) end
 end

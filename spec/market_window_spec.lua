@@ -136,15 +136,16 @@ describe("MarketWall's auction house window", function()
       assert.same({ snipes = 3, shopping = 1 }, ns.Window.Badges())
     end)
 
-    it("hide at 0", function()
-      ns.ui.SnipeData = function() return {} end
+    it("hide when their count drops to 0", function()
+      ns.R().shopping[1] = { keep = 5, restock = true, added = 1 }
       OpenAuctionHouse()
-      ns.UpdateStatus()
-      assert.is_false(Window().rail.snipes.badge.shown)
-      assert.is_false(Window().rail.shopping.badge.shown)
-      ns.ui.SnipeData = function() return { {} } end
-      ns.UpdateStatus()
-      assert.is_true(Window().rail.snipes.badge.shown)
+      local rail = Window().rail
+      assert.same({ true, true }, { rail.snipes.badge.shown, rail.shopping.badge.shown })
+
+      ns.ui.SnipeData = function() return {} end
+      have[1] = 5
+      ns.RefreshUI()
+      assert.same({ false, false }, { rail.snipes.badge.shown, rail.shopping.badge.shown })
     end)
   end)
 
@@ -187,16 +188,45 @@ describe("MarketWall's auction house window", function()
       assert.is_false(GameVisible())
     end)
 
-    it("waits for the game's window to load", function()
+    describe("before the game's window loads", function()
       local later
-      _G.C_Timer = { After = function(_, fn) later = fn end }
-      _G.AuctionHouseFrame = nil
-      fire("AUCTION_HOUSE_SHOW")
-      assert.is_nil(Window())
-      _G.AuctionHouseFrame = game
-      later()
-      assert.is_true(Window():IsShown())
-      _G.C_Timer = nil
+
+      before_each(function()
+        later = nil
+        _G.C_Timer = { After = function(_, fn) later = fn end }
+        _G.AuctionHouseFrame = nil
+      end)
+
+      after_each(function() _G.C_Timer = nil end)
+
+      it("shows MarketWall's window at once, and parks the game's once it loads", function()
+        fire("AUCTION_HOUSE_SHOW")
+        assert.is_true(Window():IsShown())
+        _G.AuctionHouseFrame = game
+        game:Show()
+        later()
+        assert.is_false(GameVisible())
+        assert.is_true(Window():IsShown())
+      end)
+
+      it("hands over to the game's window once it loads, when it was used last", function()
+        MarketWallDB.ahWindow = "blizzard"
+        fire("AUCTION_HOUSE_SHOW")
+        _G.AuctionHouseFrame = game
+        game:Show()
+        later()
+        assert.is_true(GameVisible())
+        assert.is_false(Window():IsShown())
+      end)
+
+      it("stops waiting once the auction house closes", function()
+        fire("AUCTION_HOUSE_SHOW")
+        local waiting = later
+        later = nil
+        fire("AUCTION_HOUSE_CLOSED")
+        waiting()
+        assert.is_nil(later)
+      end)
     end)
   end)
 
@@ -214,8 +244,7 @@ describe("MarketWall's auction house window", function()
       OpenAuctionHouse()
       fire("AUCTION_HOUSE_CLOSED")
       game:Hide()
-      assert.equal(1, game.scale)
-      assert.is_false(ns.Window.IsGameParked())
+      assert.same({ 1, 1 }, { game.scale, game.alpha })
     end)
 
     it("hands a right-clicked bag item to MarketWall's Sell page instead of its own", function()
