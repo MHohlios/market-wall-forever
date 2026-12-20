@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: MarketWall
-## Notes: Wall-price history, watchlist, snipes and dips for the auction house. Adds a Market tab.
+## Notes: Wall-price history, watchlist, snipes and dips for the auction house, in its own auction house window.
 ## Author: Mike
 ## Version: @project-version@
 ## SavedVariables: MarketWallDB
@@ -32,6 +32,7 @@ Quests.lua
 Sessions.lua
 UI.lua
 SettingsPage.lua
+Window.lua
 PriceView.lua
 SellPricing.lua
 SellBags.lua

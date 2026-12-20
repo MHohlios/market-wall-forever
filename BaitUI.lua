@@ -146,7 +146,7 @@ end
 -- The button's click and the key binding both land here
 function ns.BaitPress()
   if not page or not page:IsVisible() or not selectedID then
-    ns.Print("Open the Market tab's Bait Detect page and pick an item first.")
+    ns.Print("Open MarketWall's Bait page and pick an item first.")
     return
   end
   local blocked = ns.TradeBlocked()

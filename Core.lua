@@ -562,7 +562,7 @@ SlashCmdList["MARKETWALL"] = function(msg)
     local id = tonumber(string.match(rest, "^search%s+(%d+)$"))
     if id then ns.DebugSearch(id) else Print("Usage: /mw debug search <itemID>") end
   else
-    Print("Open the auction house and use the Market tab. Commands:")
+    Print("Open the auction house to use MarketWall's window. Commands:")
     print("  /mw add <item link, id or name>   watch an item")
     print("  /mw remove <item>                 stop watching")
     print("  /mw scan                          scan the watchlist")

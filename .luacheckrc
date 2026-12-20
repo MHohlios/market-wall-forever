@@ -12,7 +12,7 @@ globals = {
   "SLASH_MARKETWALL2",
   "SlashCmdList",
   "StaticPopupDialogs",
-  "AuctionHouseFrame",      -- the Market tab clears its displayMode and adds MarketWallFrame
+  "AuctionHouseFrame",      -- the game's window, parked while MarketWall's shows (Window.lua); specs build one
   "BINDING_HEADER_MARKETWALL",            -- Key Bindings labels for Bindings.xml
   "BINDING_NAME_MARKETWALL_BAIT_ACTION",
 }
@@ -30,14 +30,13 @@ read_globals = {
   "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo", "GetSpellInfo",
   "GetCursorPosition", "GetItemCount", "GetTime", "IsShiftKeyDown", "PlaySound", "UnitGUID", "UnitName", "UnitFactionGroup", "UnitCreatureFamily", "CanLootUnit", "IsFishingLoot",
   "GetNumLootItems", "GetLootSlotInfo", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo",
-  "StaticPopup_Show", "hooksecurefunc", "ChatEdit_InsertLink",
+  "StaticPopup_Show", "hooksecurefunc", "UpdateUIPanelPositions", "ChatEdit_InsertLink",
   "GetTradeSkillLine", "GetNumTradeSkills", "GetTradeSkillInfo", "GetTradeSkillItemLink", "GetTradeSkillNumMade",
   "GetTradeSkillNumReagents", "GetTradeSkillReagentInfo", "GetTradeSkillReagentItemLink",
   "GetNumTrainerServices", "GetTrainerServiceInfo", "GetTrainerServiceCost", "GetTrainerServiceSkillReq",
   "GetTrainerServiceItemLink",
   "PanelTemplates_DeselectTab", "PanelTemplates_SelectTab", "PanelTemplates_TabResize", "GameFontNormalSmall",
   -- Frames and constants
-  "LibStub",                -- only to find Auctionator's tabs, when it is installed
   "UIParent", "UISpecialFrames", "Minimap", "GameTooltip", "ItemRefTooltip", "ITEM_QUALITY_COLORS", "NUM_BAG_SLOTS", "NUM_REAGENTBAG_SLOTS", "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "YES", "NO", "OKAY", "CANCEL",
   -- The game's bags, which VendorMarks.lua marks while a merchant is open
   "ContainerFrame_Update", "ContainerFrameCombinedBags", "NUM_CONTAINER_FRAMES",

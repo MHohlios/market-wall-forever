@@ -1,4 +1,4 @@
--- MarketWall: the Market tab
+-- MarketWall: the pages of its auction house window (the window itself is Window.lua)
 local _, ns = ...
 local W = ns.Wall
 
@@ -6,13 +6,10 @@ local ui = { view = "watch", limits = {}, sort = { snipes = { col = 6, desc = tr
 ns.ui = ui
 
 local ROWS, ROW_H = 16, 20
-local PORTRAIT_CLEAR, TAB_BOTTOM = 58, 32   -- the Market tab row: past the portrait, its bottom on the status line
--- The scan buttons sit at the right end of the status line, under the tabs. Views that open right under
--- that line start CONTENT_DROP lower than the status line's own bottom so they stay clear of the buttons.
-local SCAN_BUTTONS_TOP, CONTENT_DROP = 33, 6
+-- Pages start CONTENT_TOP below their frame's top: page frames CONTENT_DROP down, their
+-- contents about 50 further. Window.lua lifts that frame so the first rows sit under its header.
+local CONTENT_DROP = 6
 local CONTENT_TOP = 50 + CONTENT_DROP
--- At the neutral Auction House the status line rises this far, and its note sits as far below
-local NOTE_RAISE = 6
 local BUY, GAIN, WARN, GREY, LABEL = ns.COLOR.BUY, ns.COLOR.GAIN, ns.COLOR.WARN, ns.COLOR.GREY, ns.COLOR.LABEL
 
 local function MakeButton(parent, text, width)
@@ -1403,9 +1400,14 @@ local function AddFromBox()
   end
 end
 
+-- Shows a page, opening the window first while the auction house is open; its OnShow comes back here
 function ui.Show(view)
   ui.view = view
   if not ui.frame then return end
+  if ns.ahOpen and not ui.frame:IsShown() then
+    ns.Window.ShowOurs()
+    return
+  end
   local isItem, isSettings, isSell, isBait, isCrafting = (view == "item"), (view == "settings"), (view == "sell"), (view == "bait"), (view == "crafting")
   local isShopping, isBuy = view == "shopping", view == "buy"
   local isList = not isItem and not isSettings and not isSell and not isBait and not isCrafting and not isShopping and not isBuy
@@ -1423,11 +1425,7 @@ function ui.Show(view)
   ui.list:SetPoint("RIGHT", -SCROLLBAR_W, 0)
   ui.footer:SetShown(view == "watch")
   ui.hint:SetShown(isList and view ~= "watch")   -- the watchlist's hint sits in its Add row
-  for name, tab in pairs(ui.nav) do
-    local backToList = isItem and name == ui.lastList
-    SelectTab(tab, name == view or backToList)
-    if backToList then tab:Enable() end   -- selecting disables a tab; this one leads back from the item page
-  end
+  ns.Window.Select(view)
   ui.list.offset = 0
   ns.RefreshUI()
 end
@@ -1553,6 +1551,7 @@ function ns.RefreshUI()
     RefreshDisenchant()
   end
   if ui.tune[view] then RefreshTune(ui.tune[view]) end
+  ns.Window.RefreshBadges()
   ns.UpdateStatus()
 end
 
@@ -1586,17 +1585,15 @@ function ui.NeutralNote()
   return WARN .. ns.NEUTRAL_REFUSAL .. " Your " .. ns.Faction() .. " history is shown as it was.|r"
 end
 
--- At the neutral Auction House the status line moves up to make room for its note below
+-- At the neutral Auction House the footer ends with its note
 local function ShowNeutralNote(shown)
   if ui.neutralNote:IsShown() == shown then return end
   ui.neutralNote:SetText(shown and ui.NeutralNote() or "")
   ui.neutralNote:SetShown(shown)
-  local raise = shown and NOTE_RAISE or 0
-  ui.status:SetPoint("LEFT", ui.frame, "TOPLEFT", 12, -SCAN_BUTTONS_TOP - 11 + raise)
-  ui.status:SetPoint("RIGHT", ui.scanButton, "LEFT", -12, raise)
 end
 
--- Status line, progress bar, the scan buttons and the Full scan button's cooldown
+-- Status line, progress bar, the scan buttons and the Full scan button's cooldown, and the
+-- window's header
 function ns.UpdateStatus()
   if not ui.status then return end
   local busy = ns.scanState.running or ns.fullScanRunning
@@ -1627,73 +1624,25 @@ function ns.UpdateStatus()
     ui.fullButton:SetText("Full scan")
     ui.fullButton:Enable()
   end
+  ns.Window.RefreshHeader()
 end
 
 local function Build()
-  local f = CreateFrame("Frame", "MarketWallFrame", AuctionHouseFrame)
-  f:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 4, -24)
-  f:SetPoint("BOTTOMRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -4, 27)
-  f:Hide()
-  local bg = f:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(0.05, 0.07, 0.07, 0.92)
+  -- f is the window; the pages go on stage, under its header and right of its rail
+  local f, stage = ns.Window.Build()
   ui.frame = f
 
-  -- the tabs start right of the auction house portrait, which covers the frame's top-left corner
-  ui.nav = MakeTabRow(f, PORTRAIT_CLEAR, TAB_BOTTOM, {
-    { key = "watch", label = "Watchlist" }, { key = "snipes", label = "Snipes" }, { key = "dips", label = "Dips" },
-    { key = "disenchant", label = "Disenchant" }, { key = "bait", label = "Bait" }, { key = "buy", label = "Buy" }, { key = "sell", label = "Sell" },
-    { key = "shopping", label = "Shopping" }, { key = "crafting", label = "Crafting" }, { key = "settings", label = "Settings" },
-  }, ui.Show)
-
-  ui.fullButton = MakeButton(f, "Full scan", 116)
-  ui.fullButton:SetPoint("TOPRIGHT", -8, -SCAN_BUTTONS_TOP)
-  ui.fullButton:SetScript("OnClick", function() ns.StartFullScan() end)
-  ui.fullButton:SetMotionScriptsWhileDisabled(true)
-  ui.fullButton:SetScript("OnEnter", function(self)
-    local r = ns.R()
-    ShowTip(self, "Full scan", "Records the wall price of every item and looks for snipes and dips. The game allows one every 15 minutes.", "Last full scan: " .. ns.Ago(r.lastFull))
-  end)
-  ui.fullButton:SetScript("OnLeave", HideTip)
-  local scan = MakeButton(f, "Scan watchlist", 100)
-  scan:SetPoint("RIGHT", ui.fullButton, "LEFT", -4, 0)
-  scan:SetScript("OnClick", function() ns.StartWatchScan() end)
-  scan:SetScript("OnEnter", function(self)
-    ShowTip(self, "Scan watchlist", "Refreshes live listings for the items on your watchlist. Takes a few seconds and has no cooldown.")
-  end)
-  scan:SetScript("OnLeave", HideTip)
-  ui.scanButton = scan
-
-  -- status line with a progress bar behind it, ending before the scan buttons
-  ui.bar = CreateFrame("StatusBar", nil, f)
-  ui.bar:SetPoint("LEFT", f, "TOPLEFT", 8, -SCAN_BUTTONS_TOP - 11)
-  ui.bar:SetPoint("RIGHT", scan, "LEFT", -8, 0)
-  ui.bar:SetHeight(14)
-  ui.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-  ui.bar:SetStatusBarColor(0.96, 0.77, 0.09, 0.35)
-  ui.bar:SetMinMaxValues(0, 1)
-  ui.bar:Hide()
-  ui.status = MakeText(f, "GameFontHighlightSmall", "LEFT")
-  ui.status:SetPoint("LEFT", f, "TOPLEFT", 12, -SCAN_BUTTONS_TOP - 11)
-  ui.status:SetPoint("RIGHT", scan, "LEFT", -12, 0)
-  ui.status:SetWordWrap(false)
-  ui.neutralNote = MakeText(f, "GameFontHighlightSmall", "LEFT")
-  ui.neutralNote:SetPoint("LEFT", f, "TOPLEFT", 12, -SCAN_BUTTONS_TOP - 11 - NOTE_RAISE)
-  ui.neutralNote:SetPoint("RIGHT", scan, "LEFT", -12, -NOTE_RAISE)
-  ui.neutralNote:SetWordWrap(false)
-  ui.neutralNote:Hide()
-
-  ui.list = CreateList(f)
+  ui.list = CreateList(stage)
   ui.list:SetPoint("TOPLEFT", 0, -CONTENT_TOP)
   ui.list:SetPoint("RIGHT", -SCROLLBAR_W, 0)
   ui.list:SetHeight(22 + ROWS * ROW_H)
   ui.list.onClick = function(entry) ui.ShowItem(entry.id) end
   ui.list.onHeader = HeaderClicked
 
-  ui.hint = MakeText(f, "GameFontDisableSmall")
+  ui.hint = MakeText(stage, "GameFontDisableSmall")
   ui.hint:SetPoint("TOPLEFT", ui.list, "BOTTOMLEFT", 8, -2)
 
-  ui.footer = CreateFrame("Frame", nil, f)
+  ui.footer = CreateFrame("Frame", nil, stage)
   ui.footer:SetPoint("BOTTOMLEFT", 0, 4)
   ui.footer:SetPoint("BOTTOMRIGHT", 0, 4)
   ui.footer:SetHeight(26)
@@ -1718,7 +1667,7 @@ local function Build()
   ui.footer.hint:SetText("Click a row for its chart and listings.")
 
   ui.tune = {}
-  for view in pairs(TUNE_SETTINGS) do ui.tune[view] = BuildTuneRow(f, view) end
+  for view in pairs(TUNE_SETTINGS) do ui.tune[view] = BuildTuneRow(stage, view) end
   -- Disenchant's row ends with its skill filter
   local showAllLabel = MakeText(ui.tune.disenchant, "GameFontNormalSmall")
   showAllLabel:SetPoint("RIGHT", -12, 0)
@@ -1731,20 +1680,20 @@ local function Build()
     Retune()
   end)
 
-  ui.item = BuildItemPage(f)
+  ui.item = BuildItemPage(stage)
   ui.item:Hide()
-  ui.settings = ns.SettingsPage.Build(f, CONTENT_TOP)
+  ui.settings = ns.SettingsPage.Build(stage, CONTENT_TOP)
   ui.settings:Hide()
-  ui.sell = ns.BuildSellPage(f)
+  ui.sell = ns.BuildSellPage(stage)
   ui.sell:Hide()
-  ui.bait = ns.BuildBaitPage(f)
+  ui.bait = ns.BuildBaitPage(stage)
   ui.bait:Hide()
   -- clicking a pattern opens its item page, which loads its live listings; buying stays a press
-  ui.crafting = ns.CraftingView.Build(f, { top = -CONTENT_TOP, onPattern = ui.ShowItem })
+  ui.crafting = ns.CraftingView.Build(stage, { top = -CONTENT_TOP, onPattern = ui.ShowItem })
   ui.crafting:Hide()
-  ui.shopping = ns.ShoppingView.Build(f)
+  ui.shopping = ns.ShoppingView.Build(stage)
   ui.shopping:Hide()
-  ui.buy = ns.BuyView.Build(f)
+  ui.buy = ns.BuyView.Build(stage)
   ui.buy:Hide()
 
   -- item names and icons arrive late; redraw at most twice a second while that happens.
@@ -1775,64 +1724,9 @@ local function Build()
   OnLinkInsert(ui.addBox, function(link) ui.addBox:SetText(link) end)
 end
 
--- Market is a display mode of its own. It is non-empty, so other tab addons such as
--- Auctionator's (LibAHTab), which hide their pages only on a non-empty mode, step aside too.
-local MARKET_MODE = { "MarketWallFrame" }
-
--- The tab to sit after: Auctionator's last tab when its tabs already exist, else the last
--- Blizzard tab. If Auctionator adds its tabs later, it anchors them after ours instead.
-local function TabToFollow(tabs)
-  local libAHTab = LibStub and LibStub("LibAHTab-1-0", true)
-  local theirs = libAHTab and libAHTab.internalState and libAHTab.internalState.Tabs
-  if theirs and #theirs > 0 then return theirs[#theirs] end
-  return tabs[#tabs]
-end
-
--- The Market tab. Blizzard's tab-group functions taint the bags, so the tab only borrows
--- the auction house's tab button template and switches the display itself.
-local function CreateTab(frame)
-  local tabs = AuctionHouseFrame.Tabs
-  if not (tabs and tabs[1]) then
-    ns.Print("Could not add the Market tab to the auction house.")
-    return
-  end
-  -- The one key we add to AuctionHouseFrame, so its SetDisplayMode can show our page.
-  AuctionHouseFrame.MarketWallFrame = frame
-  -- The template appends the new button to AuctionHouseFrame.Tabs (parentArray), so the tab
-  -- to follow must be read first. We leave our tab in that array rather than edit Blizzard's
-  -- table (taint).
-  local previousTab = TabToFollow(tabs)
-  local tab = CreateFrame("Button", "MarketWallTab", AuctionHouseFrame, "AuctionHouseFrameDisplayModeTabTemplate")
-  tab:SetText("Market")
-  PanelTemplates_TabResize(tab, 20, nil, 70)
-  tab:SetPoint("TOPLEFT", previousTab, "TOPRIGHT", 3, 0)
-  PanelTemplates_DeselectTab(tab)
-  tab:SetScript("OnClick", function()
-    AuctionHouseFrame:SetDisplayMode(MARKET_MODE)
-    -- Blizzard's code never sees our mode, and a second click switches again
-    AuctionHouseFrame.displayMode = nil
-    for _, blizzardTab in ipairs(tabs) do PanelTemplates_DeselectTab(blizzardTab) end
-    PanelTemplates_SelectTab(tab)
-    AuctionHouseFrame:SetTitle("MarketWall")
-    frame:Show()
-  end)
-  -- any other mode, Blizzard's or another addon's empty one, belongs to another tab: step aside
-  hooksecurefunc(AuctionHouseFrame, "SetDisplayMode", function(_, mode)
-    if mode ~= MARKET_MODE then
-      frame:Hide()
-      PanelTemplates_DeselectTab(tab)
-    end
-  end)
-end
-
+-- The auction house opened: MarketWall's window or the game's, whichever was used last
 function ns.OnAuctionHouseShow()
-  if not AuctionHouseFrame then
-    C_Timer.After(0.2, ns.OnAuctionHouseShow)
-    return
-  end
-  if not ui.frame then
-    Build()
-    CreateTab(ui.frame)
-  end
+  if not ui.frame then Build() end
+  ns.Window.Open()
   ns.MaybeAutoScan()
 end

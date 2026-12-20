@@ -146,7 +146,7 @@ local function InsertDeal(deal)
 end
 
 -- Prices every suffix of item id in loadingGear now its data has arrived, and slots any deal
--- into the Disenchant list. The Market tab redraws on the same event.
+-- into the Disenchant list. MarketWall's window redraws on the same event.
 local function AddLoadedGear(id)
   local loaded = {}
   for key, price in pairs(loadingGear) do

@@ -1,7 +1,7 @@
--- MarketWall: the Settings page, on the Market tab and in Esc > Options > AddOns, from one builder
+-- MarketWall: the Settings page, in MarketWall's window and in Esc > Options > AddOns, from one builder
 local _, ns = ...
 
--- The flat dark palette, for the Settings page only
+-- The flat dark palette, for the Settings page and the MarketWall window
 ns.FLAT = {
   page = { 0.047, 0.051, 0.063, 1 },     -- the pane, and the inside of boxes
   rail = { 0.082, 0.090, 0.110, 1 },
@@ -124,9 +124,10 @@ local function Text(parent, font, color, justify)
   SetColor(text, color)
   return text
 end
+P.SetColor, P.Fill, P.Border, P.Text = SetColor, Fill, Border, Text   -- for the window around the pages (Window.lua)
 
 -------------------------------------------------------------------------------
--- Controls: each saves, then Changed() redraws every Settings page and the Market tab
+-- Controls: each saves, then Changed() redraws every Settings page and MarketWall's window
 -------------------------------------------------------------------------------
 local pages = {}
 
@@ -194,7 +195,7 @@ local function Segments(row, def)
   return segments, width
 end
 
--- The Market tab's value box, ui.SettingEdit, with its template art swapped for a flat box
+-- The window's value box, ui.SettingEdit, with its template art swapped for a flat box
 local function ValueBox(row, def)
   local edit = ns.ui.SettingEdit(row, def, Changed)
   for _, region in ipairs({ edit:GetRegions() }) do

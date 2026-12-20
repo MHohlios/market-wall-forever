@@ -13,7 +13,7 @@ local ui = ns.ui
 local WARN, GREY, LABEL = ns.COLOR.WARN, ns.COLOR.GREY, ns.COLOR.LABEL
 local DURATIONS = { { 1, "12h" }, { 2, "24h" }, { 3, "48h" } }
 
--- The Market tab's page is about 782 x 480 below the navigation row
+-- The page is 782 x 480 in the window's page area, which has room to spare
 local WIDTH = 782
 local STRIP_TOP, STRIP_HEIGHT = -50, 120
 local BODY_TOP = STRIP_TOP - STRIP_HEIGHT - 6
@@ -220,12 +220,12 @@ local function Post(confirmed)
   -- frames hold the pending post and show that dialog.
   if IsCommodity(item.location) then
     if C_AuctionHouse.PostCommodity(item.location, duration, quantity, price) then
-      local frame = AuctionHouseFrame.CommoditiesSellFrame
+      local frame = AuctionHouseFrame and AuctionHouseFrame.CommoditiesSellFrame
       if frame and frame.CachePendingPost then frame:CachePendingPost(item.location, duration, quantity, price) end
     end
   else
     if C_AuctionHouse.PostItem(item.location, duration, quantity, nil, price) then
-      local frame = AuctionHouseFrame.ItemSellFrame
+      local frame = AuctionHouseFrame and AuctionHouseFrame.ItemSellFrame
       if frame and frame.CachePendingPost then frame:CachePendingPost(item.location, duration, quantity, nil, price) end
     end
   end

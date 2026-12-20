@@ -1,4 +1,4 @@
--- MarketWall: the Shopping tab on the Market tab. The numbers come from Shopping.lua.
+-- MarketWall: the Shopping page in MarketWall's window. The numbers come from Shopping.lua.
 local _, ns = ...
 local S = ns.Shopping
 
