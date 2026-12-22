@@ -1439,7 +1439,7 @@ end
 local SLOW_REDRAW_MS = 10
 local switching = false   -- a switch prints its own time, redraws and the window's OnShow included
 
-function ui.TimingLine(action, view, ms)
+local function TimingLine(action, view, ms)
   return string.format("Timing: %s page %s in %.1f ms", view, action, ms)
 end
 
@@ -1447,9 +1447,10 @@ function ui.Show(view)
   if not MarketWallDB.timing or switching then return ShowPage(view) end
   local start = debugprofilestop()
   switching = true
-  ShowPage(view)
-  switching = false
-  if ui.frame and ui.frame:IsShown() then ns.Print(ui.TimingLine("shown", view, debugprofilestop() - start)) end
+  local ok, err = pcall(ShowPage, view)
+  switching = false   -- even after an error, or timing would go silent
+  if not ok then error(err, 0) end
+  if ui.frame and ui.frame:IsShown() then ns.Print(TimingLine("shown", view, debugprofilestop() - start)) end
 end
 
 -- An empty list's message: a white headline, then grey detail under it
@@ -1582,7 +1583,7 @@ function ns.RefreshUI()
   local start = debugprofilestop()
   Redraw()
   local ms = debugprofilestop() - start
-  if ms > SLOW_REDRAW_MS then ns.Print(ui.TimingLine("redrawn", ui.view, ms)) end
+  if ms > SLOW_REDRAW_MS then ns.Print(TimingLine("redrawn", ui.view, ms)) end
 end
 
 -- The idle status line: "Full scan just now · Watchlist scan never · 105 snipes", grey with

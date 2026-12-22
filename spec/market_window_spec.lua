@@ -418,6 +418,17 @@ describe("MarketWall's auction house window", function()
       assert.same({ "Timing: snipes page shown in 2.5 ms" }, lines)
     end)
 
+    it("keeps printing after a switch that failed", function()
+      MarketWallDB.timing = true
+      step = 2.5
+      local select = ns.Window.Select
+      ns.Window.Select = function() error("broken page") end
+      assert.has_error(function() ns.ui.Show("snipes") end, "broken page")
+      ns.Window.Select = select
+      ns.ui.Show("dips")
+      assert.same({ "Timing: dips page shown in 2.5 ms" }, lines)
+    end)
+
     it("prints a redraw outside a switch only when it takes over 10 ms", function()
       MarketWallDB.timing = true
       ns.ui.Show("dips")

@@ -132,10 +132,13 @@ function Outlet.LearnDepositRates(fn)
   batching = true
   local ok, err = pcall(fn)
   batching = false   -- even after an error, or no rate would reprice again
-  if not ok then error(err, 0) end
   for duration in ipairs(Outlet.DEFAULT_DEPOSIT_RATES) do
-    if MarketWallDB.depositRate[duration] ~= before[duration] then return Reprice() end
+    if MarketWallDB.depositRate[duration] ~= before[duration] then
+      Reprice()   -- rates learnt before an error count too
+      break
+    end
   end
+  if not ok then error(err, 0) end
 end
 
 -- The deposit for one unit of an item away from the auction house: 0 without a vendor price
