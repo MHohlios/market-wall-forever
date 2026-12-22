@@ -19,6 +19,8 @@ local DURATIONS = { { key = 1, label = "12h" }, { key = 2, label = "24h" }, { ke
 -- The page fills the window's page area: the title bar, the cards, then the two panels
 local WIDTH, HEIGHT = ns.Window.PAGE_W, ns.Window.PAGE_H
 local PAD, GAP = 14, 10
+local FIELD_GAP = 14    -- between the title bar's fields
+local MIN_SUB_W = 60    -- the sub line hides when a long name leaves it less
 local CARDS_TOP, CARD_H = ns.widgets.TITLE_BAR_H + GAP, 60
 local CARD_WIDTHS = { 150, 110, 210 }   -- the Status card takes the rest
 local BODY_TOP = -(CARDS_TOP + CARD_H + GAP)
@@ -98,11 +100,13 @@ local function Deposit(item, quantity)
 end
 
 -------------------------------------------------------------------------------
--- Price each: one box, read as "1g 61s 5c"
+-- Price each: one box, read as "1g 61s 5c", or a bare number as gold, as the old gold box did
 -------------------------------------------------------------------------------
 
 local function ReadPrice()
-  local price = ns.ParseMoney(page.price:GetText())
+  local text = page.price:GetText()
+  local gold = tonumber(text)
+  local price = gold and math.floor(gold * 10000) or ns.ParseMoney(text)
   return price and price > 0 and price or nil
 end
 
@@ -164,6 +168,7 @@ local function ShowWarnings(warnings)
   page.bags:ClearAllPoints()
   page.bags:SetPoint("TOPLEFT", 0, BODY_TOP - height)
   page.bags:SetHeight(BODY_HEIGHT - height)
+  page.grid:Fit(BODY_HEIGHT - height)
 end
 
 local function UpdateTotals()
@@ -332,6 +337,7 @@ end
 local function ShowTitle(item)
   local bar = page.bar
   bar.title:ClearAllPoints()
+  bar.title:SetWidth(0)   -- unbounded, so the next name measures its full width
   page.slot:SetShown(item ~= nil)
   page.controls:SetShown(item ~= nil)
   if not item then
@@ -343,6 +349,12 @@ local function ShowTitle(item)
   page.slot:SetItem(item)
   bar.title:SetPoint("LEFT", page.slot, "RIGHT", 8, 0)
   bar.title:SetText(ns.ColorName(item.id))
+  -- a long name ends before Quantity, cut short, and the sub line gives way to it
+  local left, right = page.slot:GetRight(), page.quantityLabel:GetLeft()
+  local room = left and right and right - left - 8 - FIELD_GAP
+  local width = room and math.min(bar.title:GetStringWidth(), room)
+  if width then bar.title:SetWidth(width) end
+  bar.sub:SetShown(not room or room - width >= MIN_SUB_W)
   local keep = item.rule and item.rule.keep
   bar.sub:SetText(P.SubLine(item.count, keep, keep and ns.Shopping.InBank(item.id) or 0, item.sellable))
 end
@@ -436,7 +448,6 @@ end
 
 -- The title bar's controls, right to left: Post, the duration, Price each and Quantity. They
 -- sit on page.controls, which hides with nothing picked.
-local FIELD_GAP = 14
 local function BuildPostControls(w, bar)
   local c = CreateFrame("Frame", nil, bar)
   c:SetAllPoints()
@@ -483,9 +494,9 @@ local function BuildPostControls(w, bar)
   end)
   page.quantity:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   bar:AddRight(page.quantity, 4)
-  local quantityLabel = Label(c, "Quantity")
-  bar:AddRight(quantityLabel)
-  bar.sub:SetPoint("RIGHT", quantityLabel, "LEFT", -FIELD_GAP, 0)   -- a long sub line gives way
+  page.quantityLabel = Label(c, "Quantity")
+  bar:AddRight(page.quantityLabel)
+  bar.sub:SetPoint("RIGHT", page.quantityLabel, "LEFT", -FIELD_GAP, 0)   -- a long sub line gives way
 end
 
 local function BuildTitleBar(w)

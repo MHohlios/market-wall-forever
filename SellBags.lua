@@ -161,9 +161,18 @@ function SellBags.Grid(parent, width, onPick, onMenu)
     end
     for i = #groups + 1, #headers do headers[i]:Hide() end
     for i = used + 1, #slots do slots[i]:Hide() end
+    self.contentHeight = y
     content:SetHeight(math.max(1, y))
     self.empty:SetShown(used == 0)
-    self.maxOffset = math.max(0, y - self:GetHeight())
+    self:Fit(self.parentHeight)
+  end
+
+  -- The scroll range for parent's height, given here rather than read back, so it is right as
+  -- soon as the warnings resize the parent. 4 is the margin under the grid.
+  scroll.contentHeight, scroll.parentHeight = 0, parent:GetHeight()
+  function scroll:Fit(parentHeight)
+    self.parentHeight = parentHeight
+    self.maxOffset = math.max(0, self.contentHeight - (parentHeight - 4))
     ScrollTo(self.offset)
   end
   return scroll

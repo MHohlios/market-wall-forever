@@ -97,6 +97,15 @@ describe("Sell page listings", function()
     assert.equal("Click a row to price at it.", hint)
   end)
 
+  it("reads Price each's coins, and nothing from a price half typed", function()
+    page.price.GetText = function() return "10s 3c" end
+    Listed(15)
+    assert.is_true(shown[3].selected)
+    page.price.GetText = function() return "1g 6" end
+    ns.RefreshSell()
+    for _, row in ipairs(shown) do assert.is_nil(row.selected) end
+  end)
+
   it("titles the listings with the units listed", function()
     local title
     page.listingsTitle.SetTitle = function(_, text) title = text end
@@ -124,6 +133,46 @@ describe("Sell page listings", function()
       assert.same({ answer.net, answer.deposit, answer.versus },
         { texts.net, texts.deposit, texts.versus })
       assert.equal(P.InfoLine(1001, P.StartingPrice(ITEM), P.Wall(ITEM)), texts.info)
+    end)
+
+    it("price a bare number in Price each as gold, as the old gold box did", function()
+      page.price.GetText = function() return "12" end
+      page.quantity.GetText = function() return "1" end
+      Listed(4)
+      local P, cut = ns.SellPricing, ns.Cfg("ahCut")
+      assert.equal(P.Answer(P.Totals(120000, 1, 50, 1000, cut), 1, 120000, cut).net, texts.net)
+    end)
+
+    it("end a long name before Quantity, and drop the sub line it leaves no room for", function()
+      page.slot.GetRight = function() return 100 end
+      page.quantityLabel.GetLeft = function() return 400 end
+      page.bar.title.GetStringWidth = function() return 500 end
+      local subShown
+      page.bar.sub.SetShown = function(_, on) subShown = on end
+      Listed(1)
+      assert.equal(400 - 100 - 8 - 14, page.bar.title.width)
+      assert.is_false(subShown)
+      page.bar.title.GetStringWidth = function() return 120 end
+      ns.RefreshSell()
+      assert.equal(120, page.bar.title.width)
+      assert.is_true(subShown)
+    end)
+
+    it("fit the bag grid's scroll range to the bags as the warnings resize them", function()
+      local fitted
+      local Fit = page.grid.Fit
+      page.grid.Fit = function(grid, height)
+        fitted = height
+        Fit(grid, height)
+      end
+      page.quantity.GetText = function() return "1" end
+      Listed(4)
+      local full = page.bags.height
+      assert.equal(full, fitted)
+      page.price.GetText = function() return "1c" end   -- a vendor pays more: a warning shows
+      page.price.scripts.OnTextChanged(page.price, true)
+      assert.is_true(page.bags.height < full)
+      assert.equal(page.bags.height, fitted)
     end)
 
     it("show dashes and ask for a price without one", function()
