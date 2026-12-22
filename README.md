@@ -108,14 +108,14 @@ Drag the window by its header to move it; it opens where you left it.
 
 - **Header**: the last full scan and how many items have prices, **Scan watchlist** and
   **Full scan**, and your gold.
-- **Rail**: the pages in groups. **Find**: Watchlist, Snipes, Dips and Bait. **Buy**:
-  Search (the Buy page) and Shopping. **Sell**: Sell and Disenchant. **Make**: Crafting.
-  Settings sits at the bottom. Snipes shows how many snipes its list has, and Shopping how
-  many items are short; a badge hides at 0.
+- **Rail**: the pages in groups. **Buy**: Search (the Buy page) and Shopping. **Sell**: Sell
+  and Disenchant. **Find**: Watchlist, Snipes, Dips and Bait. **Make**: Crafting. Settings
+  sits at the bottom. Snipes shows how many snipes its list has, and Shopping how many items
+  are short; a badge hides at 0.
 - **Footer**: the status line, with scan progress.
 
-For what MarketWall doesn't do yet, such as your auctions, cancelling and browsing by
-category, **Blizzard AH** at the bottom of the rail switches to the game's window. Its
+For what MarketWall doesn't do yet, such as your auctions and cancelling, **Blizzard AH** at
+the bottom of the rail switches to the game's window. Its
 **MarketWall** button, on the top bar, switches back. The auction house opens in whichever
 window you used last.
 
@@ -298,12 +298,18 @@ account banned. MarketWall never searches or buys on its own.
 
 ## Buy
 
-The **Buy** tab, between Bait and Sell, searches the auction house by name the way the
-game's Browse tab does, so it finds every item listed, not only the items MarketWall has
-seen. Type a name and press Enter or **Search**. The line beside the button counts the
-results and says how fresh they are; **Recent** under the results repeats one of your last
-three searches.
+The **Buy** page, first on the rail, searches the auction house by category and by name the
+way the game's Browse tab does, so it finds every item listed, not only the items MarketWall
+has seen. Type a name and press Enter or the gold **Search**; **Recent** beside it repeats
+one of your last three searches.
 
+- **Categories** at the left are the game's own: Weapons, Armor, Trade Goods and the rest.
+  Click one to list its items without typing; it opens onto its subcategories, such as Armor
+  › Cloth. A typed name searches inside the picked category. Click the picked category again
+  to step back to its parent, then to none. Without the game's category list the column
+  hides and the name search works as before.
+- The results' title says what was searched and how many items it found: "Trade Goods ›
+  Cloth · 9 items · live".
 - Each result shows the item in its quality colour, the **Cheapest** listing, MarketWall's
   **Wall**, and the units **Listed**. Random-suffix gear ("of the Bear") is one row per
   suffix. Wall says **no wall** when MarketWall has only older, weekly history for the item,
@@ -317,7 +323,7 @@ three searches.
   shows the units, total and average. **Buy N** works like Shopping's Buy next: the game
   quotes the price and you confirm, and a quote over Max each cancels. Gear buys one auction
   a press. Listings older than two minutes are searched again first.
-- **Add to watchlist** watches the item; **Add to Shopping** gives it a keep rule of what you
+- **Watch** adds the item to your watchlist; **Add to Shopping** gives it a keep rule of what you
   have plus N, with Restock on. An item that already has a keep rule, Keep All or any other,
   keeps it unchanged.
 
@@ -335,6 +341,7 @@ page. Each item has a **Keep**, a number or **All**, and a **Restock** switch:
 | 10 bandages kept, extras sold, never bought | 10 | off | nothing | anything over 10 |
 | Never sell, never buy (tools, keepsakes) | All | off | nothing | nothing |
 
+The title bar says how many items are short and what restocking them costs within your max.
 Add an item by shift-clicking it from your bags or a link into the box under the list, or by
 typing its name, or right-click it on the Sell page. Right-click a row to remove it. The list
 is saved with your watchlist, so it is kept per realm and faction like the rest of the
@@ -345,7 +352,7 @@ Want becomes its Keep, with Restock on.
   All turns Restock off; it can't be restocked.
 - **Restock** on: Buy next tops the item up to Keep. Restock-off items sit under a divider
   with no prices, their status saying how many extra units Sell may take, or **Never sold**.
-  Buy next, Scan list and the cost footer ignore them.
+  Buy next, Scan list and the title bar's count and cost ignore them.
 - **Have** counts your bags and bank. Units you buy wait in
   your mailbox, so Have counts them as arrived until your bags and bank reach that count;
   MarketWall remembers this until you log out. For random-suffix gear ("of the Bear") Have
@@ -362,8 +369,7 @@ Want becomes its Keep, with Restock on.
 - **Buy next** takes the first item still short that has units under its max, gets the game's
   price quote and asks you to confirm, the same as Buy on an item page: a commodity's
   shortfall in one purchase, gear one auction a press. Listings older than two minutes are
-  searched again first. Press it again for the next item. The footer counts the items left to
-  buy and what they cost within your max.
+  searched again first. Press it again for the next item.
 
 ### Kept units on the Sell page
 

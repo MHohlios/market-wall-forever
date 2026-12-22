@@ -10,6 +10,19 @@ local function Result(id, suffix, minPrice, quantity)
   return { itemKey = { itemID = id, itemSuffix = suffix }, minPrice = minPrice, totalQuantity = quantity }
 end
 
+-- The game's category list, as Blizzard_AuctionData.lua builds it: a top-level category holds
+-- its subcategories' filters, and each subcategory only its own
+local CLOTH, HERB = { classID = 7, subClassID = 5 }, { classID = 7, subClassID = 9 }
+local function Categories()
+  return {
+    { name = "Weapons", filters = { { classID = 2 } } },
+    { name = "Trade Goods", filters = { CLOTH, HERB }, subCategories = {
+      { name = "Cloth", filters = { CLOTH } },
+      { name = "Herb", filters = { HERB } },
+    } },
+  }
+end
+
 describe("the Buy tab", function()
   local ns, fire, V, printed
 
@@ -22,7 +35,7 @@ describe("the Buy tab", function()
     _G.C_Item = { GetItemCount = function() return 0 end }
   end)
   after_each(function()
-    _G.C_Item, _G.C_AuctionHouse, _G.Enum, _G.C_Timer, _G.GetMoney = nil, nil, nil, nil, nil
+    _G.C_Item, _G.C_AuctionHouse, _G.Enum, _G.C_Timer, _G.GetMoney, _G.AuctionCategories = nil, nil, nil, nil, nil, nil
   end)
 
   describe("search results", function()
@@ -217,7 +230,7 @@ describe("the Buy tab", function()
       PressEnter()
       fire("AUCTION_HOUSE_CLOSED")
       page:Refresh()
-      assert.equal("Search any item listed, by name.", addon.Plain(header))
+      assert.equal("SEARCH ANY ITEM LISTED, BY NAME.", addon.Plain(header))
     end)
 
     it("says when nothing matches", function()
@@ -228,6 +241,125 @@ describe("the Buy tab", function()
       page:Refresh()
       assert.same({}, results)
       assert.equal("Nothing listed matches \"runecloth\".", empty)
+    end)
+
+    describe("by category", function()
+      local header, treeShown
+
+      local function Click(frame) frame.scripts.OnClick(frame) end
+      local function TreeRow(name)
+        for _, row in ipairs(page.tree.rows) do
+          if row.entry and row.entry.name == name then return row end
+        end
+      end
+
+      before_each(function()
+        _G.AuctionCategories = Categories()
+        ns.ahOpen = true
+        page.box.GetText = function() return "" end
+        page.header.SetText = function(_, text) header = text end
+        page.tree.SetShown = function(_, shown) treeShown = shown end
+        page:Refresh()
+      end)
+
+      it("lists a picked category's items without a name", function()
+        Click(TreeRow("Trade Goods"))
+        assert.same({ "", { CLOTH, HERB } }, { sent[1].searchString, sent[1].itemClassFilters })
+        fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        page:Refresh()
+        assert.equal("TRADE GOODS · 2 ITEMS · LIVE", addon.Plain(header))
+        assert.same({}, ns.R().buySearches)   -- no name to remember
+      end)
+
+      it("searches a typed name inside the picked subcategory", function()
+        Click(TreeRow("Trade Goods"))
+        Click(TreeRow("Cloth"))
+        page.box.GetText = function() return "runecloth" end
+        PressEnter()
+        assert.same({ "runecloth", { CLOTH } }, { sent[3].searchString, sent[3].itemClassFilters })
+        assert.equal("\"RUNECLOTH\" IN TRADE GOODS › CLOTH · SEARCHING...", addon.Plain(header))
+      end)
+
+      it("goes back to how it opened when the picked category is picked again without a name", function()
+        Click(TreeRow("Weapons"))
+        Click(TreeRow("Weapons"))
+        assert.equal(1, #sent)
+        assert.equal("PICK A CATEGORY, OR SEARCH BY NAME.", addon.Plain(header))
+      end)
+
+      it("hides the tree and still searches by name without the game's category list", function()
+        _G.AuctionCategories = nil
+        page:Refresh()
+        assert.is_false(treeShown)
+        page.box.GetText = function() return "runecloth" end
+        PressEnter()
+        assert.same({ "runecloth", nil }, { sent[1].searchString, sent[1].itemClassFilters })
+      end)
+    end)
+  end)
+
+  describe("the category tree", function()
+    local categories
+
+    local function Names(state)
+      local names = {}
+      for _, row in ipairs(V.TreeRows(categories, state)) do
+        names[#names + 1] = (row.depth == 1 and "  " or "") .. row.name .. (row.selected and " *" or "")
+      end
+      return names
+    end
+
+    before_each(function() categories = Categories() end)
+
+    it("shows only the top-level categories at first", function()
+      assert.same({ "Weapons", "Trade Goods" }, Names({}))
+      assert.is_nil(V.Picked(categories, {}))
+    end)
+
+    it("opens a picked top-level category onto its subcategories, one at a time", function()
+      local state = {}
+      V.Pick(state, 2)
+      assert.same({ "Weapons", "Trade Goods *", "  Cloth", "  Herb" }, Names(state))
+      V.Pick(state, 1)
+      assert.same({ "Weapons *", "Trade Goods" }, Names(state))
+    end)
+
+    it("picks a subcategory, and steps back to its parent, then to none, on a second click", function()
+      local state = {}
+      V.Pick(state, 2)
+      V.Pick(state, 2, 1)
+      assert.same({ "Weapons", "Trade Goods", "  Cloth *", "  Herb" }, Names(state))
+      assert.same({ categories[2].subCategories[1], "Trade Goods › Cloth" }, { V.Picked(categories, state) })
+      V.Pick(state, 2, 1)
+      assert.same({ categories[2], "Trade Goods" }, { V.Picked(categories, state) })
+      V.Pick(state, 2)
+      assert.same({ "Weapons", "Trade Goods" }, Names(state))
+      assert.is_nil(V.Picked(categories, state))
+    end)
+  end)
+
+  describe("the browse query for a category", function()
+    before_each(function() _G.Enum = { AuctionHouseFilter = { PoorQuality = 6, CommonQuality = 7 } } end)
+
+    it("sends a subcategory's own class filters, with an empty name", function()
+      local cloth = Categories()[2].subCategories[1]
+      local query = V.Query("", cloth)
+      assert.same({ "", { 6, 7 }, { CLOTH } }, { query.searchString, query.filters, query.itemClassFilters })
+    end)
+
+    it("sends a top-level category's filters, which hold its subcategories'", function()
+      assert.same({ CLOTH, HERB }, V.Query("cloth", Categories()[2]).itemClassFilters)
+    end)
+
+    it("adds a category's implicit filter to the quality filters", function()
+      assert.same({ 6, 7, 99 }, V.Query("", { name = "Miscellaneous", filters = {}, implicitFilter = 99 }).filters)
+    end)
+
+    it("sends a name alone without class filters, and nothing with neither", function()
+      local query = V.Query("runecloth")
+      assert.same({ "runecloth", { 6, 7 } }, { query.searchString, query.filters })
+      assert.is_nil(query.itemClassFilters)
+      assert.is_nil(V.Query(""))
     end)
   end)
 end)
