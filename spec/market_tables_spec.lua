@@ -68,9 +68,9 @@ describe("the Market tab's tables", function()
     end)
 
     it("points to the box when deals need more skill", function()
-      assert.equal("No deals at your Enchanting skill.\n2 deals in the last scan need more skill; tick the box to see them.",
+      assert.equal("No deals at your Enchanting skill.\n2 deals in the last scan need more skill; turn on the switch above to see them.",
         Plain(ui.DisenchantEmptyText(150, 2, 5)))
-      assert.equal("No deals at your Enchanting skill.\n1 deal in the last scan needs more skill; tick the box to see them.",
+      assert.equal("No deals at your Enchanting skill.\n1 deal in the last scan needs more skill; turn on the switch above to see them.",
         Plain(ui.DisenchantEmptyText(150, 1, 5)))
     end)
 

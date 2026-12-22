@@ -120,7 +120,7 @@ describe("tuning the deal lists", function()
     end)
   end)
 
-  describe("the tune row", function()
+  describe("the tune controls in a list's title bar", function()
     local row
 
     local function Edit(index)
@@ -144,7 +144,7 @@ describe("tuning the deal lists", function()
 
     before_each(function()
       ui.list = { offset = 4 }
-      row = ui.BuildTuneRow(CreateFrame("Frame"), "snipes")
+      row = ui.BuildListBar(CreateFrame("Frame"), "snipes")
     end)
 
     it("edits the same settings as the Settings page, read the same way", function()
@@ -215,6 +215,27 @@ describe("tuning the deal lists", function()
       MarketWallDB.cfg.minSnipeProfit, MarketWallDB.cfg.minSnipeDiscount, MarketWallDB.cfg.dipPct = 1, 0.5, 0.3
       ui.ResetTune("snipes")
       assert.same({ dipPct = 0.3 }, MarketWallDB.cfg)
+    end)
+
+    describe("on Disenchant", function()
+      before_each(function()
+        row = ui.BuildListBar(CreateFrame("Frame"), "disenchant")
+      end)
+
+      it("saves Min profit and Min profit % from its boxes", function()
+        Type(Edit(1), "2s")
+        Type(Edit(2), "40%")
+        assert.equal(200, MarketWallDB.cfg.minDisenchantProfit)
+        assert.equal(0.4, MarketWallDB.cfg.minDisenchantPct)
+      end)
+
+      it("saves the switch for items you can't disenchant yet, and re-filters from the top", function()
+        ui.showAllBox.scripts.OnClick(ui.showAllBox)
+        assert.is_true(MarketWallDB.cfg.disenchantShowAll)
+        assert.equal(0, ui.list.offset)
+        ui.showAllBox.scripts.OnClick(ui.showAllBox)
+        assert.is_false(MarketWallDB.cfg.disenchantShowAll)
+      end)
     end)
   end)
 

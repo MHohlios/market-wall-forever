@@ -13,6 +13,7 @@ local GROUP_H, ENTRY_H = 22, 24
 -- A redrawn page fills the page area instead, starting PAGE_TOP down the frame it is built on.
 local PAGE_SHIFT = 46
 Win.PAGE_TOP = PAGE_SHIFT
+Win.PAGE_W, Win.PAGE_H = WIDTH - RAIL_W, HEIGHT - HEADER_H - FOOTER_H
 local RED = { 0.878, 0.376, 0.353, 1 }   -- the Shopping badge: items short
 
 -- The game's window, remembered once picked: MarketWallDB.ahWindow is GAME, or nil for ours

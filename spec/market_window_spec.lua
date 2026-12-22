@@ -296,7 +296,7 @@ describe("MarketWall's auction house window", function()
       assert.is_true(Window():IsShown())
       assert.is_false(GameVisible())
       assert.equal("dips", ns.ui.view)
-      assert.is_true(ns.ui.tune.dips:IsShown())
+      assert.is_true(ns.ui.bars.dips:IsShown())
     end)
 
     it("leaves the window closed away from the auction house", function()
@@ -337,6 +337,32 @@ describe("MarketWall's auction house window", function()
       ns.R().lastFull = time() - 7200
       assert.equal("Results are from this session only.\nRun a full scan to refresh the list. Last full scan: 2h ago.",
         EmptyOf("snipes"))
+    end)
+  end)
+
+  describe("a list's title bar", function()
+    local function SubOf(view)
+      local sub, shown = ns.ui.bars[view].sub, nil
+      function sub.SetText(_, text) shown = text end
+      ns.ui.Show(view)
+      return addon.Plain(shown)
+    end
+
+    before_each(OpenAuctionHouse)
+
+    it("counts the deals shown out of the last scan's, with the Enchanting skill on Disenchant", function()
+      _G.C_Item = {}
+      ns.EnchantingSkill = function() return 300 end
+      ns.disenchants = {
+        { id = 1, price = 10000, value = 20000, profit = 10000, pct = 1.0, odds = "classic table", skill = 1 },
+        { id = 2, price = 10000, value = 13000, profit = 3000, pct = 0.3, odds = "classic table", skill = 1 },
+      }
+      assert.equal("1 of 2 deals · Enchanting 300", SubOf("disenchant"))
+      _G.C_Item = nil
+    end)
+
+    it("counts the watchlist's items", function()
+      assert.equal("0 items", SubOf("watch"))
     end)
   end)
 

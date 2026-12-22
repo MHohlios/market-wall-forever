@@ -5,7 +5,7 @@ local W = ns.Wall
 local ui = { view = "watch", limits = {}, sort = { snipes = { col = 6, desc = true } } }   -- Snipes by Profit
 ns.ui = ui
 
-local ROWS, ROW_H = 16, 20
+local ROWS, ROW_H = 22, 20   -- ROWS: the list pages' rows, the page area's full height
 -- Pages start CONTENT_TOP below their frame's top: page frames CONTENT_DROP down, their
 -- contents about 50 further. Window.lua lifts that frame so the first rows sit under its header.
 local CONTENT_DROP = 6
@@ -159,7 +159,8 @@ local function PanelTitle(parent)
 end
 
 -- A page's top strip, across the top of parent: bar.title, a grey bar.sub after it, and the
--- page's controls at the right, each added with bar:AddRight(control) to the left of the last
+-- page's controls at the right, each added with bar:AddRight(control, gap) to the left of the
+-- last, gap (TITLE_GAP by default) apart
 local TITLE_BAR_H, TITLE_PAD, TITLE_GAP = 38, 14, 6
 local function TitleBar(parent, title)
   local bar = CreateFrame("Frame", nil, parent)
@@ -175,9 +176,9 @@ local function TitleBar(parent, title)
   bar.sub:SetPoint("LEFT", bar.title, "RIGHT", 10, 0)
   bar.sub:SetWordWrap(false)
   local last
-  function bar.AddRight(self, control)
+  function bar.AddRight(self, control, gap)
     if last then
-      control:SetPoint("RIGHT", last, "LEFT", -TITLE_GAP, 0)
+      control:SetPoint("RIGHT", last, "LEFT", -(gap or TITLE_GAP), 0)
     else
       control:SetPoint("RIGHT", self, "RIGHT", -TITLE_PAD, 0)
     end
@@ -1458,9 +1459,8 @@ function ui.SettingEdit(parent, def, onSaved)
 end
 
 -------------------------------------------------------------------------------
--- Tune rows: a deal list's thresholds right over it, the same settings as on the Settings page
+-- List title bars: a deal list's thresholds right over it, the same settings as on the Settings page
 -------------------------------------------------------------------------------
-local TUNE_H = 24
 local TUNE_SETTINGS = {
   snipes = { { key = "minSnipeProfit", label = "Min profit" }, { key = "minSnipeDiscount", label = "Min discount" } },
   dips = { { key = "dipPct", label = "Dip size" }, { key = "minSupply", label = "Min supply" } },
@@ -1489,54 +1489,67 @@ function ui.ResetTune(view)
   Retune()
 end
 
-local function BuildResetLink(row, view)
-  local link = CreateFrame("Button", nil, row)
-  link:SetSize(34, TUNE_H)
-  local text = MakeText(link, "GameFontNormalSmall")
-  text:SetPoint("LEFT")
-  text:SetText("Reset")
+local function BuildResetLink(bar, view)
+  local link = CreateFrame("Button", nil, bar)
+  link:SetSize(44, 18)
+  local text = ColorText(link, "GameFontHighlightSmall", C.faint, "RIGHT")
+  text:SetPoint("RIGHT")
+  text:SetText("Default")
   link:SetScript("OnClick", function() ui.ResetTune(view) end)
   link:SetScript("OnEnter", function(self)
-    text:SetTextColor(1, 1, 1)
-    ShowTip(self, "Reset", "Puts this screen's values back to their defaults.")
+    SetColor(text, C.text)
+    ShowTip(self, "Default", "Puts this screen's values back to their defaults. Every change applies to the last scan right away.")
   end)
   link:SetScript("OnLeave", function()
-    text:SetTextColor(1, 0.82, 0)
+    SetColor(text, C.faint)
     HideTip()
   end)
   return link
 end
 
-local function BuildTuneRow(parent, view)
-  local row = CreateFrame("Frame", nil, parent)
-  row:SetPoint("TOPLEFT", 0, -CONTENT_TOP)
-  row:SetPoint("RIGHT")
-  row:SetHeight(TUNE_H)
-  row.edits = {}
-  local previous
-  for _, setting in ipairs(TUNE_SETTINGS[view]) do
-    local label = MakeText(row, "GameFontNormalSmall")
-    if previous then label:SetPoint("LEFT", previous, "RIGHT", 18, 0) else label:SetPoint("LEFT", 12, 0) end
-    label:SetText(setting.label)
-    local def = SettingDef(setting.key)
-    local edit = ui.SettingEdit(row, def, Retune)
-    edit:SetPoint("LEFT", label, "RIGHT", 10, 0)
-    row.edits[#row.edits + 1] = { def = def, edit = edit }
-    previous = edit
-  end
-  local note = MakeText(row, "GameFontDisableSmall")
-  note:SetPoint("LEFT", previous, "RIGHT", 18, 0)
-  note:SetText("Applies to the last scan right away ·")
-  BuildResetLink(row, view):SetPoint("LEFT", note, "RIGHT", 4, 0)
-  return row
+-- Disenchant's skill filter, at the right of its title bar
+local function BuildShowAllSwitch(bar)
+  ui.showAllBox = MakeToggle(bar, function(_, on)
+    MarketWallDB.cfg.disenchantShowAll = on
+    Retune()
+  end)
+  bar:AddRight(ui.showAllBox)
+  local label = ColorText(bar, "GameFontHighlightSmall", C.muted)
+  label:SetText("Show items I can't disenchant yet")
+  bar:AddRight(label)
 end
 
-local function RefreshTune(row)
-  for _, item in ipairs(row.edits) do
+-- A list page's title bar: its title, a sub line ListView fills, and at the right the list's
+-- thresholds, the same settings as on the Settings page. bar.edits holds the threshold boxes.
+local LIST_TITLES = { watch = "Watchlist", snipes = "Snipes", dips = "Dips", disenchant = "Disenchant" }
+local FIELD_GAP = 16   -- between one threshold and the next
+local function BuildListBar(parent, view)
+  local bar = TitleBar(parent, LIST_TITLES[view])
+  bar.edits = {}
+  local settings = TUNE_SETTINGS[view]
+  if not settings then return bar end
+  if view == "disenchant" then BuildShowAllSwitch(bar) end
+  bar:AddRight(BuildResetLink(bar, view), view == "disenchant" and FIELD_GAP or nil)
+  local label
+  for i = #settings, 1, -1 do   -- the bar fills from the right
+    local def = SettingDef(settings[i].key)
+    local edit = ui.SettingEdit(bar, def, Retune)
+    bar:AddRight(edit, FIELD_GAP)
+    label = ColorText(bar, "GameFontHighlightSmall", C.muted)
+    label:SetText(settings[i].label)
+    bar:AddRight(label)
+    table.insert(bar.edits, 1, { def = def, edit = edit })
+  end
+  bar.sub:SetPoint("RIGHT", label, "LEFT", -FIELD_GAP, 0)   -- a long count gives way to the controls
+  return bar
+end
+
+local function RefreshTune(bar)
+  for _, item in ipairs(bar.edits) do
     if not item.edit:HasFocus() then item.edit:SetText(FormatSetting(item.def)) end
   end
 end
-ui.BuildTuneRow, ui.RefreshTune = BuildTuneRow, RefreshTune   -- for specs
+ui.BuildListBar, ui.RefreshTune = BuildListBar, RefreshTune   -- for specs
 
 -------------------------------------------------------------------------------
 -- Frame
@@ -1571,13 +1584,9 @@ function ui.Show(view)
   ui.crafting:SetShown(isCrafting)
   ui.shopping:SetShown(isShopping)
   ui.buy:SetShown(isBuy)
-  ui.list:SetShown(isList)
-  for name, row in pairs(ui.tune) do row:SetShown(name == view) end
-  ui.list:ClearAllPoints()
-  ui.list:SetPoint("TOPLEFT", 0, -CONTENT_TOP - (ui.tune[view] and TUNE_H or 0))
-  ui.list:SetPoint("RIGHT", -SCROLLBAR_W, 0)
+  ui.listPage:SetShown(isList)
+  for name, bar in pairs(ui.bars) do bar:SetShown(name == view) end
   ui.footer:SetShown(view == "watch")
-  ui.hint:SetShown(isList and view ~= "watch")   -- the watchlist's hint sits in its Add row
   ns.Window.Select(view)
   ui.list.offset = 0
   ns.RefreshUI()
@@ -1617,13 +1626,15 @@ local function DealsEmptyText(total, noun, noneText, neverText)
     Count(total, noun) .. " in the last full scan; lower the values above to see them.")
 end
 
--- note: the view's own part of the status line, such as its count
+-- note: the view's own part of the status line, such as its count, which its title bar's sub
+-- line shows too
 local function ListView(view, data, emptyText, hint, note)
   ApplySort(view, data)
   local sort = ui.sort[view]
   ui.list:SetColumns(COLUMNS[view], sort and sort.col, sort and sort.desc)
   ui.list:SetData(data, emptyText)
   ui.hint:SetText(hint)
+  ui.bars[view].sub:SetText(note or "")
   ui.statusNote = note
 end
 
@@ -1642,7 +1653,7 @@ function ui.DisenchantEmptyText(skill, hidden, total)
   end
   if skill == 0 then body[#body + 1] = "Your Enchanting is 0, so only items you can't disenchant yet would show." end
   if hidden > 0 then
-    body[#body + 1] = string.format("%s in the last scan %s more skill; tick the box to see them.",
+    body[#body + 1] = string.format("%s in the last scan %s more skill; turn on the switch above to see them.",
       Count(hidden, "deal"), hidden == 1 and "needs" or "need")
   end
   return EmptyText(title, #body > 0 and table.concat(body, "\n") or nil)
@@ -1663,8 +1674,9 @@ end
 local function RefreshWatch()
   local data = WatchData()
   ListView("watch", data,
-    EmptyText("Your watchlist is empty.", "Add items you buy or sell often, and MarketWall tells you when to buy and when to sell."))
-  ui.footer.hint:SetShown(#data > 0)
+    EmptyText("Your watchlist is empty.", "Add items you buy or sell often, and MarketWall tells you when to buy and when to sell."),
+    #data > 0 and "Click a row for its chart and listings." or "")
+  ui.bars.watch.sub:SetText(Count(#data, "item"))
 end
 
 function ns.RefreshUI()
@@ -1703,7 +1715,7 @@ function ns.RefreshUI()
   elseif view == "disenchant" then
     RefreshDisenchant()
   end
-  if ui.tune[view] then RefreshTune(ui.tune[view]) end
+  if ui.bars[view] then RefreshTune(ui.bars[view]) end
   ns.Window.RefreshBadges()
   ns.UpdateStatus()
 end
@@ -1780,59 +1792,62 @@ function ns.UpdateStatus()
   ns.Window.RefreshHeader()
 end
 
+-- The Item column takes the width the others leave, so the list runs the page's full width
+local function StretchItemColumn(columns, width)
+  local rest = 0
+  for c = 2, #columns do rest = rest + columns[c][2] end
+  columns[1][2] = width - 16 - rest   -- the cells start 8 in and end 8 short of the edge
+end
+
+-- The four list pages: a title bar per list, the list down the page, and the Add row and hint
+-- along the bottom
+local ADD_ROW_H = 34
+local function BuildListPage(stage)
+  local page = CreateFrame("Frame", nil, stage)
+  page:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
+  page:SetPoint("BOTTOMRIGHT")
+  ui.listPage = page
+  ui.bars = {}
+  for view in pairs(LIST_TITLES) do ui.bars[view] = BuildListBar(page, view) end
+
+  local listWidth = ns.Window.PAGE_W - SCROLLBAR_W
+  for _, columns in pairs(COLUMNS) do StretchItemColumn(columns, listWidth) end
+  ui.list = CreateList(page, ROWS)
+  ui.list:SetPoint("TOPLEFT", 0, -TITLE_BAR_H)
+  ui.list:SetSize(listWidth, 22 + ROWS * ROW_H)
+  ui.list.onClick = function(entry) ui.ShowItem(entry.id) end
+  ui.list.onHeader = HeaderClicked
+
+  local foot = CreateFrame("Frame", nil, page)
+  foot:SetPoint("BOTTOMLEFT")
+  foot:SetPoint("BOTTOMRIGHT")
+  foot:SetHeight(ADD_ROW_H)
+  Fill(foot, C.bar)
+  Edge(foot, "TOP")
+  ui.hint = ColorText(foot, "GameFontHighlightSmall", C.faint, "RIGHT")
+  ui.hint:SetPoint("RIGHT", -14, 0)
+
+  -- the watchlist's Add row
+  ui.footer = CreateFrame("Frame", nil, foot)
+  ui.footer:SetAllPoints()
+  local label = ColorText(ui.footer, "GameFontHighlightSmall", C.dim)
+  label:SetPoint("LEFT", 14, 0)
+  label:SetText("Add item")
+  ui.addBox = MakeEdit(ui.footer, 300)
+  ui.addBox:SetPoint("LEFT", label, "RIGHT", 10, 0)
+  ui.addBox:SetScript("OnEnterPressed", AddFromBox)
+  SetPlaceholder(ui.addBox, "Type a name or shift-click an item")
+  local add = MakeButton(ui.footer, "Add", 60)
+  add:SetPoint("LEFT", ui.addBox, "RIGHT", 6, 0)
+  add:SetScript("OnClick", AddFromBox)
+end
+
 local function Build()
   -- f is the window; the pages go on stage, under its header and right of its rail
   local f, stage = ns.Window.Build()
   ui.frame = f
 
-  ui.list = CreateList(stage)
-  ui.list:SetPoint("TOPLEFT", 0, -CONTENT_TOP)
-  ui.list:SetPoint("RIGHT", -SCROLLBAR_W, 0)
-  ui.list:SetHeight(22 + ROWS * ROW_H)
-  ui.list.onClick = function(entry) ui.ShowItem(entry.id) end
-  ui.list.onHeader = HeaderClicked
-
-  ui.hint = MakeText(stage, "GameFontDisableSmall")
-  ui.hint:SetPoint("TOPLEFT", ui.list, "BOTTOMLEFT", 8, -2)
-
-  ui.footer = CreateFrame("Frame", nil, stage)
-  ui.footer:SetPoint("BOTTOMLEFT", 0, 4)
-  ui.footer:SetPoint("BOTTOMRIGHT", 0, 4)
-  ui.footer:SetHeight(26)
-  local label = MakeText(ui.footer, "GameFontDisableSmall")
-  label:SetPoint("LEFT", 12, 0)
-  label:SetText("Add item")
-  ui.addBox = MakeEdit(ui.footer, 360)
-  ui.addBox:SetPoint("LEFT", label, "RIGHT", 12, 0)
-  ui.addBox:SetScript("OnEnterPressed", AddFromBox)
-  local placeholder = MakeText(ui.addBox, "GameFontDisableSmall")
-  placeholder:SetPoint("LEFT", 6, 0)
-  placeholder:SetText("Type a name or shift-click an item")
-  local function UpdatePlaceholder(box) placeholder:SetShown(box:GetText() == "" and not box:HasFocus()) end
-  for _, event in ipairs({ "OnTextChanged", "OnEditFocusGained", "OnEditFocusLost" }) do
-    ui.addBox:HookScript(event, UpdatePlaceholder)   -- the template's own focus handling stays
-  end
-  local add = MakeButton(ui.footer, "Add", 60)
-  add:SetPoint("LEFT", ui.addBox, "RIGHT", 6, 0)
-  add:SetScript("OnClick", AddFromBox)
-  ui.footer.hint = MakeText(ui.footer, "GameFontDisableSmall", "RIGHT")
-  ui.footer.hint:SetPoint("RIGHT", -12, 0)
-  ui.footer.hint:SetText("Click a row for its chart and listings.")
-
-  ui.tune = {}
-  for view in pairs(TUNE_SETTINGS) do ui.tune[view] = BuildTuneRow(stage, view) end
-  -- Disenchant's row ends with its skill filter
-  local showAllLabel = MakeText(ui.tune.disenchant, "GameFontNormalSmall")
-  showAllLabel:SetPoint("RIGHT", -12, 0)
-  showAllLabel:SetText("Show items I can't disenchant yet")
-  ui.showAllBox = CreateFrame("CheckButton", nil, ui.tune.disenchant, "UICheckButtonTemplate")
-  ui.showAllBox:SetSize(24, 24)
-  ui.showAllBox:SetPoint("RIGHT", showAllLabel, "LEFT", -2, 0)
-  ui.showAllBox:SetScript("OnClick", function(self)
-    MarketWallDB.cfg.disenchantShowAll = self:GetChecked() and true or false
-    Retune()
-  end)
-
+  BuildListPage(stage)
   ui.item = BuildItemPage(stage)
   ui.item:Hide()
   ui.settings = ns.SettingsPage.Build(stage, CONTENT_TOP)
