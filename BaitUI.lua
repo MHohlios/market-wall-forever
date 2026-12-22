@@ -15,7 +15,7 @@ local BODY_HEIGHT = ns.Window.PAGE_H - widgets.TITLE_BAR_H
 local LEFT_WIDTH = 470
 local LIST_WIDTH = LEFT_WIDTH - widgets.SCROLLBAR_W
 local RIGHT_WIDTH = ns.Window.PAGE_W - LEFT_WIDTH
-local FOOT_H, LIST_ROWS = 34, 22   -- the list fills the panel above its hint
+local LIST_ROWS = 22   -- the list fills the panel above its hint
 local LADDER_ROWS = 9
 -- The right panel from the top: the item, its stats, the listings and their "1–9 of N", then
 -- the controls
@@ -419,12 +419,7 @@ local function BuildList()
   page.list.empty:SetWidth(LIST_WIDTH - 20)
   page.list.onClick = function(entry) Select(entry.id) end
 
-  local foot = CreateFrame("Frame", nil, left)
-  foot:SetPoint("BOTTOMLEFT")
-  foot:SetPoint("BOTTOMRIGHT")
-  foot:SetHeight(FOOT_H)
-  widgets.Fill(foot, C.bar)
-  widgets.Edge(foot, "TOP")
+  local foot = widgets.FootBar(left)
   page.hint = widgets.ColorText(foot, "GameFontHighlightSmall", C.faint)
   page.hint:SetPoint("LEFT", PAD, 0)
   page.hint:SetPoint("RIGHT", -PAD, 0)

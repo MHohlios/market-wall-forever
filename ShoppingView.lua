@@ -7,7 +7,7 @@ ns.ShoppingView = View
 
 -- The page fills the window's page area, 830 x 555: the title bar, the list at full height
 -- and width, then the Add row
-local ROWS, ADD_ROW_H = 22, 34
+local ROWS = 22
 local LABEL, GAIN, WARN, GREY = ns.COLOR.LABEL, ns.COLOR.GAIN, ns.COLOR.WARN, ns.COLOR.GREY
 local DASH = GREY .. "—|r"
 local C = ns.FLAT
@@ -299,12 +299,7 @@ function View.Build(parent)
   end
 
   -- the Add row along the bottom
-  local add = CreateFrame("Frame", nil, page)
-  add:SetPoint("BOTTOMLEFT")
-  add:SetPoint("BOTTOMRIGHT")
-  add:SetHeight(ADD_ROW_H)
-  w.Fill(add, C.bar)
-  w.Edge(add, "TOP")
+  local add = w.FootBar(page)
   local addLabel = w.ColorText(add, "GameFontHighlightSmall", C.dim)
   addLabel:SetPoint("LEFT", 14, 0)
   addLabel:SetText("Add item")

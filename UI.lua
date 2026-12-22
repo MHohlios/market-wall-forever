@@ -6,10 +6,9 @@ local ui = { view = "watch", limits = {}, sort = { snipes = { col = 6, desc = tr
 ns.ui = ui
 
 local ROWS, ROW_H = 22, 20   -- ROWS: the list pages' rows, the page area's full height
--- Pages start CONTENT_TOP below their frame's top: page frames CONTENT_DROP down, their
--- contents about 50 further. Window.lua lifts that frame so the first rows sit under its header.
-local CONTENT_DROP = 6
-local CONTENT_TOP = 50 + CONTENT_DROP
+-- Settings and Crafting, not yet redrawn, start their contents CONTENT_TOP below the frame
+-- they are built on. Window.lua lifts that frame so their first rows sit under its header.
+local CONTENT_TOP = 56
 local BUY, GAIN, WARN, GREY, LABEL = ns.COLOR.BUY, ns.COLOR.GAIN, ns.COLOR.WARN, ns.COLOR.GREY, ns.COLOR.LABEL
 
 -------------------------------------------------------------------------------
@@ -197,6 +196,18 @@ local function TitleBar(parent, title)
     self.sub:SetShown(not room or room - width >= MIN_SUB_W)
   end
   return bar
+end
+
+-- A page's or panel's bottom strip, across the bottom of parent, with a line along its top
+local FOOT_BAR_H = 34
+local function FootBar(parent)
+  local foot = CreateFrame("Frame", nil, parent)
+  foot:SetPoint("BOTTOMLEFT")
+  foot:SetPoint("BOTTOMRIGHT")
+  foot:SetHeight(FOOT_BAR_H)
+  Fill(foot, C.bar)
+  Edge(foot, "TOP")
+  return foot
 end
 
 -- Blizzard's top tab, sized to its label. Tabs are views; actions stay buttons.
@@ -1069,9 +1080,8 @@ ns.widgets = {
   MakeButton = MakeButton, MakeText = MakeText, MakeEdit = MakeEdit, ShowTip = ShowTip, HideTip = HideTip,
   OnLinkInsert = OnLinkInsert, CreateList = CreateList, ShortAge = ShortAge, MakeTabRow = MakeTabRow, SelectTab = SelectTab, MakeSwitch = MakeSwitch, FitText = FitText, CreateChart = CreateChart, ShowMenu = ShowMenu, Prompt = Prompt, Confirm = Confirm,
   MakeDropdown = MakeDropdown, SetPlaceholder = SetPlaceholder, ListHeight = function(rows) return 22 + rows * ROW_H end,
-  CONTENT_DROP = CONTENT_DROP,
   SetColor = SetColor, Fill = Fill, Border = Border, Edge = Edge, ColorText = ColorText, MakeToggle = MakeToggle,
-  PanelTitle = PanelTitle, TitleBar = TitleBar, TITLE_BAR_H = TITLE_BAR_H, SCROLLBAR_W = SCROLLBAR_W,
+  PanelTitle = PanelTitle, TitleBar = TitleBar, FootBar = FootBar, TITLE_BAR_H = TITLE_BAR_H, SCROLLBAR_W = SCROLLBAR_W,
   CreateScrollBar = CreateScrollBar,
 }
 
@@ -1086,7 +1096,7 @@ ns.widgets = {
 local ITEM_LEFT_W = 470
 local ITEM_TITLE_Y, ITEM_VIEW_TOP, ITEM_CHART_H = -8, -24, 200
 local ITEM_LIMITS_TOP = ITEM_VIEW_TOP - ITEM_CHART_H - 30   -- under the chart's stats line
-local ITEM_FOOT_H, ITEM_LEVEL_ROWS = 34, 21   -- the rows fill the panel above its foot
+local ITEM_LEVEL_ROWS = 21   -- the rows fill the panel above its foot
 local BACK_W = 90
 
 local function Limits(id)
@@ -1126,7 +1136,7 @@ end
 -- The listings' foot: "20 units under your buy price · 7g 62s", or why there is no count
 function ui.UnderBuyLine(held, buy)
   if not held then return "" end
-  if held.kind == "scan" then return GREY .. "Listings are from the last full scan. Press Refresh before buying.|r" end
+  if held.kind == "scan" then return GREY .. "From the last full scan. Refresh first.|r" end
   if not buy then return "" end
   local units, cost = W.UnitsUnder(held.ladder, buy)
   if units == 0 then return "Nothing is listed under your buy price." end
@@ -1293,7 +1303,7 @@ local function BuildItemListings(page)
   local listWidth = width - SCROLLBAR_W
   page.levels = CreateList(right, ITEM_LEVEL_ROWS)
   page.levels:SetPoint("TOPLEFT", 0, ITEM_VIEW_TOP)
-  page.levels:SetSize(listWidth, 22 + ITEM_LEVEL_ROWS * ROW_H)
+  page.levels:SetSize(listWidth, ns.widgets.ListHeight(ITEM_LEVEL_ROWS))
   page.levels:SetColumns({
     { "Price each", 96, nil, "Each price level listed right now, cheapest first. Green: under your buy price." },
     { "Units", 56, "RIGHT", "Units listed at this price." },
@@ -1302,13 +1312,8 @@ local function BuildItemListings(page)
   })
   page.levels.empty:SetWidth(listWidth - 20)
 
-  local foot = CreateFrame("Frame", nil, right)
-  foot:SetPoint("BOTTOMLEFT")
-  foot:SetPoint("BOTTOMRIGHT")
-  foot:SetHeight(ITEM_FOOT_H)
-  Fill(foot, C.bar)
-  Edge(foot, "TOP")
-  page.buyButton = MakeButton(foot, "Buy all under buy price", 150, true)
+  local foot = FootBar(right)
+  page.buyButton = MakeButton(foot, "Buy all under", 96, true)   -- short, so the line beside it fits
   page.buyButton:SetPoint("RIGHT", -12, 0)
   page.buyButton:SetScript("OnClick", function()
     if ui.itemID then ns.BuyUnder(ui.itemID, Limits(ui.itemID).buy) end
@@ -1896,7 +1901,6 @@ end
 
 -- The four list pages: a title bar per list, the list down the page, and the Add row and hint
 -- along the bottom
-local ADD_ROW_H = 34
 local function BuildListPage(stage)
   local page = CreateFrame("Frame", nil, stage)
   page:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
@@ -1913,12 +1917,7 @@ local function BuildListPage(stage)
   ui.list.onClick = function(entry) ui.ShowItem(entry.id) end
   ui.list.onHeader = HeaderClicked
 
-  local foot = CreateFrame("Frame", nil, page)
-  foot:SetPoint("BOTTOMLEFT")
-  foot:SetPoint("BOTTOMRIGHT")
-  foot:SetHeight(ADD_ROW_H)
-  Fill(foot, C.bar)
-  Edge(foot, "TOP")
+  local foot = FootBar(page)
   ui.hint = ColorText(foot, "GameFontHighlightSmall", C.faint, "RIGHT")
   ui.hint:SetPoint("RIGHT", -14, 0)
 

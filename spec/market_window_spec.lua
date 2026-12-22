@@ -399,7 +399,7 @@ describe("MarketWall's auction house window", function()
       assert.equal("20 units under your buy price · " .. ns.Money(650), ns.ui.UnderBuyLine({ ladder = ladder, kind = "item" }, 50))
       assert.equal("1 unit under your buy price · " .. ns.Money(30), ns.ui.UnderBuyLine({ ladder = { { p = 30, q = 1 } }, kind = "item" }, 50))
       assert.equal("Nothing is listed under your buy price.", ns.ui.UnderBuyLine({ ladder = ladder, kind = "item" }, 20))
-      assert.equal("Listings are from the last full scan. Press Refresh before buying.", addon.Plain(ns.ui.UnderBuyLine({ ladder = ladder, kind = "scan" }, 50)))
+      assert.equal("From the last full scan. Refresh first.", addon.Plain(ns.ui.UnderBuyLine({ ladder = ladder, kind = "scan" }, 50)))
     end)
   end)
 

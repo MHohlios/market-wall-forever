@@ -131,7 +131,7 @@ price history chart with its 7 days / 30 days / All switch and stats line, **Buy
 price, what you bought through MarketWall, and its price by time of day and by day. On the
 right are the price levels listed now, green under your buy price, with the Bait? and Wall
 notes; along the bottom, how many units are under your buy price and what they cost, and the
-gold **Buy all under buy price**.
+gold **Buy all under** (your buy price).
 
 For what MarketWall doesn't do yet, such as your auctions and cancelling, **Blizzard AH** at
 the bottom of the rail switches to the game's window. Its
