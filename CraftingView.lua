@@ -1,5 +1,5 @@
 -- MarketWall: the crafting guide. Every recipe of a profession at saved wall prices (Professions.Guide),
--- most profit first, with a breakdown of the selected one. One panel, built in two places: the
+-- most profit first, with a breakdown of the selected one. One panel, built in two layouts: the
 -- search window's Crafting tab and the Crafting page in MarketWall's window. It only recommends: buying a
 -- pattern is the item page's own manual flow.
 local _, ns = ...
@@ -10,7 +10,6 @@ ns.CraftingView = V
 
 V.MODES = { { key = "known", label = "Known" }, { key = "learnable", label = "Learnable" }, { key = "all", label = "All" } }
 
-local LIST_ROWS = 10
 local GREY, GAIN, LOSS, WARN, LABEL = ns.COLOR.GREY, ns.COLOR.GAIN, ns.COLOR.LOSS, ns.COLOR.WARN, ns.COLOR.LABEL
 local PURPLE = "|cffc08cff"   -- the Forever tag, which the palette has no job for
 local NO_DATA = GREY .. "no data|r"
@@ -211,11 +210,15 @@ local function Count(set)
   return n
 end
 
--- The line over the list: the profession and its rank, the recipes read from the profession
--- window and when, and the age of the prices
-function V.StatusText(profession, rank, known, lastFull)
-  local head = profession
-  if rank and rank > 0 then head = head .. " " .. rank .. (known and known.maxRank and ("/" .. known.maxRank) or "") end
+-- The profession and its rank: the page's title bar sub line
+function V.Heading(profession, rank, known)
+  if not (rank and rank > 0) then return profession end
+  return profession .. " " .. rank .. (known and known.maxRank and ("/" .. known.maxRank) or "")
+end
+
+-- The recipes read from the profession window and when, and the age of the prices: the page's
+-- bottom bar
+function V.ReadText(known, lastFull)
   local recipes
   if known then
     local n = Count(known.recipes)
@@ -224,7 +227,12 @@ function V.StatusText(profession, rank, known, lastFull)
     recipes = WARN .. "Open your profession window once to read your recipes.|r"
   end
   local prices = lastFull and ("prices from the full scan " .. ns.Ago(lastFull)) or (WARN .. "no full scan yet|r")
-  return head .. " · " .. recipes .. " · " .. prices
+  return recipes .. " · " .. prices
+end
+
+-- The search window's line over the list: both of the above
+function V.StatusText(profession, rank, known, lastFull)
+  return V.Heading(profession, rank, known) .. " · " .. V.ReadText(known, lastFull)
 end
 
 -- The breakdown's three sections, each { title, rows = { { label, value }, ... } }.
@@ -270,6 +278,15 @@ function V.Breakdown(evaluation, info)
   return { mats, product, marketSection }
 end
 
+-- The page's Pattern cost panel: the learnable list's last three cells, for the selected recipe
+function V.Learning(evaluation)
+  return { title = "Pattern cost", rows = {
+    { "Learn from", V.LearnFrom(evaluation) },
+    { "Pattern cost", V.Money(evaluation.learnCost) },
+    { "Pays back", V.Payback(evaluation.payback) },
+  } }
+end
+
 -- The guide for a profession, evaluated again only after a profession read or a price change
 local cached = {}
 local reads = 0   -- profession window events seen, each of which may read recipes or a new rank
@@ -290,15 +307,31 @@ end
 -- Panel
 -------------------------------------------------------------------------------
 
-local LINE_H = 14
+local LINE_H, TITLE_H = 14, 16
+local TAB_ROWS = 10   -- the search window's tab
+-- The page in MarketWall's window fills its page area, 830 x 555: the title bar, the recipe list
+-- across the page with a hint under it, the detail panels side by side, then the bottom bar
+local PAGE_ROWS, HINT_H, CONTROL_GAP = 13, 18, 12
+local REAGENTS_W, OUTLETS_W = 300, 250   -- the Pattern cost panel takes the rest
+local DETAIL_PAD, DETAIL_TOP, MARKET_TOP = 12, -10, -108   -- Market sits under Outlets
 
--- One breakdown section: a title over rows of a label and a right-aligned value
-local function Section(parent, width)
+-- One breakdown section: a title over rows of a label and a right-aligned value valueWidth
+-- wide. On the page, heading is its gold panel title, and a content title other than the
+-- heading shows as a grey note under it.
+local function Section(parent, width, valueWidth, heading)
   local w = ns.widgets
   local section = CreateFrame("Frame", nil, parent)
   section:SetSize(width, 120)
-  section.title = w.MakeText(section, "GameFontNormalSmall")
-  section.title:SetPoint("TOPLEFT")
+  if heading then
+    local title = w.PanelTitle(section)
+    title:SetPoint("TOPLEFT")
+    title:SetTitle(heading)
+    section.title = w.ColorText(section, "GameFontHighlightSmall", ns.FLAT.dim)
+    section.title:SetPoint("TOPLEFT", 0, -TITLE_H)
+  else
+    section.title = w.MakeText(section, "GameFontNormalSmall")
+    section.title:SetPoint("TOPLEFT")
+  end
   section.lines = {}
 
   local function Line(i)
@@ -308,19 +341,24 @@ local function Section(parent, width)
       label = w.MakeText(section, "GameFontHighlightSmall"),
       value = w.MakeText(section, "GameFontHighlightSmall", "RIGHT"),
     }
-    line.label:SetPoint("TOPLEFT", 0, -i * LINE_H - 2)
-    line.label:SetWidth(width - 90)
+    line.label:SetWidth(width - valueWidth)
     line.label:SetWordWrap(false)
-    line.value:SetPoint("TOPRIGHT", 0, -i * LINE_H - 2)
-    line.value:SetWidth(90)
+    line.value:SetWidth(valueWidth)
     section.lines[i] = line
     return line
   end
 
   function section:SetContent(content)
-    self.title:SetText(content.title)
+    local noted = heading and content.title ~= heading
+    self.title:SetText((not heading or noted) and content.title or "")
+    local top = noted and 2 * TITLE_H or TITLE_H
     for i, row in ipairs(content.rows) do
       local line = Line(i)
+      local y = -top - (i - 1) * LINE_H
+      line.label:ClearAllPoints()
+      line.label:SetPoint("TOPLEFT", 0, y)
+      line.value:ClearAllPoints()
+      line.value:SetPoint("TOPRIGHT", 0, y)
       line.label:SetText(row[1])
       line.value:SetText(row[2])
       line.label:Show()
@@ -344,33 +382,24 @@ local function CheckBox(parent, label, onClick)
   return box
 end
 
--- The guide panel, filling parent from layout.top (the y offset under the parent's own heading).
--- layout.onPattern(itemID), when set, opens a pattern: clicking a recipe you don't know that has
--- one calls it, as well as selecting the recipe.
-function V.Build(parent, layout)
-  layout = layout or {}
-  local top = layout.top or -34
-  local w = ns.widgets
-  local panel = CreateFrame("Frame", nil, parent)
-  panel:SetAllPoints()
-  panel.mode = "known"
-  panel.profession = nil   -- chosen on the first refresh
-  panel.selected = nil     -- the selected recipe's product
-  panel.sorts = {}         -- [known or learnable column set] = { col, desc } once a header is clicked
-
-  local function Changed()
-    panel.list.offset = 0
-    panel:Refresh()
+-- A copy of a column set whose first column, Recipe, takes the width the others leave
+local function Stretched(columns, width)
+  local copy, rest = {}, 0
+  for c, column in ipairs(columns) do
+    copy[c] = column
+    if c > 1 then rest = rest + column[2] end
   end
+  local recipe = {}
+  for key, value in pairs(columns[1]) do recipe[key] = value end
+  recipe[2] = width - 16 - rest   -- the cells start 8 in and end 8 short of the edge
+  copy[1] = recipe
+  return copy
+end
 
-  panel.status = w.MakeText(panel, "GameFontHighlightSmall")
-  panel.status:SetPoint("TOPLEFT", 14, top - 2)
-  panel.status:SetPoint("RIGHT", -14, 0)
-  panel.status:SetWordWrap(false)
-
-  local controlsY = top - 18
-  panel.picker = w.MakeButton(panel, "", 100)
-  panel.picker:SetPoint("TOPLEFT", 12, controlsY)
+-- The profession button, the mode switch and the filter box, on parent
+local function Controls(panel, parent, filterWidth, Changed)
+  local w = ns.widgets
+  panel.picker = w.MakeButton(parent, "", 100)
   panel.picker:SetScript("OnClick", function()
     local items = {}
     for i, name in ipairs(ns.Professions.Names()) do
@@ -381,35 +410,149 @@ function V.Build(parent, layout)
     end
     w.ShowMenu(items)
   end)
+  panel.modeSwitch = w.MakeSwitch(parent, V.MODES, function(key)
+    panel.mode = key
+    Changed()
+  end)
+  panel.filter = w.MakeEdit(parent, filterWidth)
+  panel.filter:SetScript("OnTextChanged", Changed)
+end
 
-  panel.modeButtons = {}
-  local previous = panel.picker
-  for i, mode in ipairs(V.MODES) do
-    local button = w.MakeButton(panel, mode.label, 70)
-    button:SetPoint("LEFT", previous, "RIGHT", i == 1 and 10 or 4, 0)
-    button:SetScript("OnClick", function()
-      panel.mode = mode.key
-      Changed()
-    end)
-    panel.modeButtons[i] = button
-    previous = button
-  end
+-- The search window's tab: the status line and a row of controls from top, the y offset under
+-- the window's own heading, then the list and the breakdown under it
+local function BuildTab(panel, top, Changed)
+  local w = ns.widgets
+  panel:SetAllPoints()
+  panel.status = w.MakeText(panel, "GameFontHighlightSmall")
+  panel.status:SetPoint("TOPLEFT", 14, top - 2)
+  panel.status:SetPoint("RIGHT", -14, 0)
+  panel.status:SetWordWrap(false)
+
+  local controlsY = top - 18
+  Controls(panel, panel, 120, Changed)
+  panel.picker:SetPoint("TOPLEFT", 12, controlsY)
+  panel.modeSwitch:SetPoint("LEFT", panel.picker, "RIGHT", 10, 0)
   panel.hideThin = CheckBox(panel, "Hide thin markets", Changed)
-  panel.hideThin:SetPoint("LEFT", previous, "RIGHT", 10, 0)
+  panel.hideThin:SetPoint("LEFT", panel.modeSwitch, "RIGHT", 10, 0)
   panel.hideLosses = CheckBox(panel, "Hide losses", Changed)
   panel.hideLosses:SetPoint("LEFT", panel.hideThin.label, "RIGHT", 8, 0)
-
-  panel.filter = w.MakeEdit(panel, 120)
   panel.filter:SetPoint("TOPRIGHT", -16, controlsY - 1)
-  panel.filter:SetScript("OnTextChanged", Changed)
   local filterLabel = w.MakeText(panel, "GameFontDisableSmall", "RIGHT")
   filterLabel:SetPoint("RIGHT", panel.filter, "LEFT", -10, 0)
   filterLabel:SetText("Filter")
 
-  panel.list = w.CreateList(panel, LIST_ROWS)
+  panel.list = w.CreateList(panel, TAB_ROWS)
   panel.list:SetPoint("TOPLEFT", 12, controlsY - 28)
   panel.list:SetPoint("RIGHT", -12, 0)
-  panel.list:SetHeight(w.ListHeight(LIST_ROWS))
+  panel.list:SetHeight(w.ListHeight(TAB_ROWS))
+  panel.hint = w.MakeText(panel, "GameFontDisableSmall")
+  panel.hint:SetPoint("TOPLEFT", panel.list, "BOTTOMLEFT", 8, -2)
+
+  -- the breakdown: mats, product outlets, market
+  panel.sections = {}
+  local x = 0
+  for i, width in ipairs({ 300, 220, 200 }) do
+    local section = Section(panel, width, 90)
+    section:SetPoint("TOPLEFT", panel.list, "BOTTOMLEFT", x + 2, -20)
+    panel.sections[i] = section
+    x = x + width + 8
+  end
+end
+
+-- MarketWall's Crafting page: the title bar with the controls at its right, the list across the
+-- page, the Reagents, Outlets (with Market under it) and Pattern cost panels, then the read and
+-- price ages along the bottom
+local function BuildPage(panel, Changed)
+  local w, C = ns.widgets, ns.FLAT
+  panel:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
+  panel:SetPoint("BOTTOMRIGHT")
+
+  local bar = w.TitleBar(panel, "Crafting")
+  panel.bar = bar
+  Controls(panel, bar, 100, Changed)
+  w.SetPlaceholder(panel.filter, "Filter")
+  bar:AddRight(panel.filter)
+  local function Toggle(label)   -- a label, then its switch
+    local toggle = w.MakeToggle(bar, Changed)
+    bar:AddRight(toggle, CONTROL_GAP)
+    local text = w.ColorText(bar, "GameFontHighlightSmall", C.muted)
+    text:SetText(label)
+    bar:AddRight(text)
+    return toggle
+  end
+  panel.hideLosses = Toggle("Hide losses")
+  panel.hideThin = Toggle("Hide thin markets")
+  bar:AddRight(panel.modeSwitch, CONTROL_GAP)
+  bar:AddRight(panel.picker, CONTROL_GAP)
+  bar.sub:SetPoint("RIGHT", panel.picker, "LEFT", -CONTROL_GAP, 0)   -- a long profession gives way
+
+  panel.list = w.CreateList(panel, PAGE_ROWS)
+  panel.list:SetPoint("TOPLEFT", 0, -w.TITLE_BAR_H)
+  panel.list:SetSize(ns.Window.PAGE_W - w.SCROLLBAR_W, w.ListHeight(PAGE_ROWS))
+  panel.hint = w.ColorText(panel, "GameFontHighlightSmall", C.faint)
+  panel.hint:SetPoint("TOPLEFT", panel.list, "BOTTOMLEFT", 8, -4)
+
+  local foot = w.FootBar(panel)
+  panel.status = w.ColorText(foot, "GameFontHighlightSmall", C.dim)
+  panel.status:SetPoint("LEFT", 14, 0)
+  panel.status:SetPoint("RIGHT", -14, 0)
+  panel.status:SetWordWrap(false)
+
+  local top = -(w.TITLE_BAR_H + w.ListHeight(PAGE_ROWS) + HINT_H)
+  local details = CreateFrame("Frame", nil, panel)
+  details:SetPoint("TOPLEFT", 0, top)
+  details:SetSize(ns.Window.PAGE_W, ns.Window.PAGE_H + top - foot:GetHeight())
+  w.Edge(details, "TOP")
+  local x = 0
+  local function Column(width)
+    local column = CreateFrame("Frame", nil, details)
+    column:SetPoint("TOPLEFT", x, 0)
+    column:SetSize(width, details:GetHeight())
+    x = x + width
+    return column
+  end
+  local function Place(column, valueWidth, heading, y)
+    local section = Section(column, column:GetWidth() - 2 * DETAIL_PAD, valueWidth, heading)
+    section:SetPoint("TOPLEFT", DETAIL_PAD, y or DETAIL_TOP)
+    return section
+  end
+  local reagents, outlets = Column(REAGENTS_W), Column(OUTLETS_W)
+  local pattern = Column(ns.Window.PAGE_W - REAGENTS_W - OUTLETS_W)
+  w.Edge(reagents, "RIGHT")
+  w.Edge(outlets, "RIGHT")
+  -- in V.Breakdown's order, then V.Learning; the pattern's source needs the widest value
+  panel.sections = {
+    Place(reagents, 80, "Reagents"), Place(outlets, 90, "Outlets"), Place(outlets, 90, "Market", MARKET_TOP),
+    Place(pattern, pattern:GetWidth() - 2 * DETAIL_PAD - 80, "Pattern cost"),
+  }
+end
+
+-- The guide panel. layout.page builds MarketWall's Crafting page; without it, the search window's
+-- tab, from layout.top (the y offset under the window's own heading). layout.onPattern(itemID),
+-- when set, opens a pattern: clicking a recipe you don't know that has one calls it, as well as
+-- selecting the recipe.
+function V.Build(parent, layout)
+  layout = layout or {}
+  local panel = CreateFrame("Frame", nil, parent)
+  panel.mode = "known"
+  panel.profession = nil   -- chosen on the first refresh
+  panel.selected = nil     -- the selected recipe's product
+  panel.sorts = {}         -- [known or learnable column set] = { col, desc } once a header is clicked
+
+  local function Changed()
+    panel.list.offset = 0
+    panel:Refresh()
+  end
+  local function SetKey(mode) return mode == "known" and "known" or "learnable" end
+
+  local columnSets = { known = V.Columns("known"), learnable = V.Columns("learnable") }
+  if layout.page then
+    BuildPage(panel, Changed)
+    for key, columns in pairs(columnSets) do columnSets[key] = Stretched(columns, panel.list:GetWidth()) end
+  else
+    BuildTab(panel, layout.top or -34, Changed)
+  end
+
   panel.list.onClick = function(entry)
     local recipe = entry.evaluation.recipe
     panel.selected = recipe.product
@@ -417,7 +560,7 @@ function V.Build(parent, layout)
     if layout.onPattern and not recipe.known and recipe.pattern then layout.onPattern(recipe.pattern) end
   end
   panel.list.onHeader = function(col)
-    local key = panel.mode == "known" and "known" or "learnable"
+    local key = SetKey(panel.mode)
     local sort = panel.sorts[key]
     if sort and sort.col == col then
       sort.desc = not sort.desc
@@ -426,20 +569,8 @@ function V.Build(parent, layout)
     end
     Changed()
   end
-  panel.hint = w.MakeText(panel, "GameFontDisableSmall")
-  panel.hint:SetPoint("TOPLEFT", panel.list, "BOTTOMLEFT", 8, -2)
   panel.hint:SetText("Sorted by profit per craft; thin markets are dimmed. " ..
     (layout.onPattern and "Click a recipe you don't know to load its pattern's listings." or "Click a recipe for its breakdown."))
-
-  -- the breakdown: mats, product outlets, market
-  panel.sections = {}
-  local x = 0
-  for i, width in ipairs({ 300, 220, 200 }) do
-    local section = Section(panel, width)
-    section:SetPoint("TOPLEFT", panel.list, "BOTTOMLEFT", x + 2, -20)
-    panel.sections[i] = section
-    x = x + width + 8
-  end
 
   local function ChooseProfession()
     local names = ns.Professions.Names()
@@ -458,18 +589,24 @@ function V.Build(parent, layout)
   local function ShowBreakdown(evaluation)
     for _, section in ipairs(panel.sections) do section:SetShown(evaluation ~= nil) end
     if not evaluation then return end
-    for i, content in ipairs(V.Breakdown(evaluation, GameInfo(evaluation))) do panel.sections[i]:SetContent(content) end
+    local contents = V.Breakdown(evaluation, GameInfo(evaluation))
+    contents[#contents + 1] = V.Learning(evaluation)   -- the page's fourth section; the tab has three
+    for i, section in ipairs(panel.sections) do section:SetContent(contents[i]) end
   end
 
   function panel:Refresh()
     ChooseProfession()
     local profession = self.profession
     local known = ns.Professions.Known(profession)
+    local rank, lastFull = ns.Professions.Rank(profession), ns.R().lastFull
     self.picker:SetText(profession .. " v")
-    self.status:SetText(V.StatusText(profession, ns.Professions.Rank(profession), known, ns.R().lastFull))
-    for i, button in ipairs(self.modeButtons) do
-      button:SetSelected(V.MODES[i].key == self.mode)
+    if layout.page then
+      self.bar.sub:SetText(V.Heading(profession, rank, known))
+      self.status:SetText(V.ReadText(known, lastFull))
+    else
+      self.status:SetText(V.StatusText(profession, rank, known, lastFull))
     end
+    self.modeSwitch:Select(self.mode)
 
     local mode = self.mode
     local evaluations = V.Filter(Guide(profession), {
@@ -485,7 +622,7 @@ function V.Build(parent, layout)
       }
       if recipe.product == self.selected then selected = evaluation end
     end
-    local sort = self.sorts[mode == "known" and "known" or "learnable"]
+    local sort = self.sorts[SetKey(mode)]
     ns.MobsView.Sort(data, sort)
     if not selected and data[1] then
       selected = data[1].evaluation
@@ -495,7 +632,7 @@ function V.Build(parent, layout)
 
     local empty = "No recipe matches."
     if mode == "known" and not known then empty = "Open your profession window once to read your recipes.\nLearnable lists the bundled recipes meanwhile." end
-    self.list:SetColumns(V.Columns(mode), sort and sort.col, sort and sort.desc)
+    self.list:SetColumns(columnSets[SetKey(mode)], sort and sort.col, sort and sort.desc)
     self.list:SetData(data, empty)
     ShowBreakdown(selected)
   end

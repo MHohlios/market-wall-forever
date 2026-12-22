@@ -238,6 +238,13 @@ amount on hover. A value MarketWall has no price for shows "no data", never 0. C
 source and the count in your bags; the product's vendor, market and disenchant values with
 the best marked; and its listings, days seen in the last week and its 7-day trend.
 
+In MarketWall's window, the Crafting page's title bar shows your profession and skill, with the
+profession, the Known | Learnable | All switch, the two hide switches and the filter at its
+right. The recipe list runs the page's width, and under it the selected recipe sits in panels:
+**Reagents**, **Outlets** with its **Market** under it, and **Pattern cost** (where it is
+learned, the pattern's cost and the crafts it takes to pay back). The bar along the bottom
+says when your recipes were read and how old the prices are.
+
 Open your profession window once on each character so MarketWall can read its recipes; it
 reads them again whenever the window updates. In MarketWall's window, clicking a learnable recipe
 taught by a pattern opens the pattern's item page, which loads its live listings. Buying

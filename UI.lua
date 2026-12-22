@@ -6,8 +6,8 @@ local ui = { view = "watch", limits = {}, sort = { snipes = { col = 6, desc = tr
 ns.ui = ui
 
 local ROWS, ROW_H = 22, 20   -- ROWS: the list pages' rows, the page area's full height
--- Settings and Crafting, not yet redrawn, start their contents CONTENT_TOP below the frame
--- they are built on. Window.lua lifts that frame so their first rows sit under its header.
+-- Settings, not yet redrawn, starts its contents CONTENT_TOP below the frame it is built on.
+-- Window.lua lifts that frame so its first rows sit under its header.
 local CONTENT_TOP = 56
 local BUY, GAIN, WARN, GREY, LABEL = ns.COLOR.BUY, ns.COLOR.GAIN, ns.COLOR.WARN, ns.COLOR.GREY, ns.COLOR.LABEL
 
@@ -1951,7 +1951,7 @@ local function Build()
   ui.bait = ns.BuildBaitPage(stage)
   ui.bait:Hide()
   -- clicking a pattern opens its item page, which loads its live listings; buying stays a press
-  ui.crafting = ns.CraftingView.Build(stage, { top = -CONTENT_TOP, onPattern = ui.ShowItem })
+  ui.crafting = ns.CraftingView.Build(stage, { page = true, onPattern = ui.ShowItem })
   ui.crafting:Hide()
   ui.shopping = ns.ShoppingView.Build(stage)
   ui.shopping:Hide()
