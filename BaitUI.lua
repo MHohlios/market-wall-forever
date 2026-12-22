@@ -17,8 +17,9 @@ local LIST_WIDTH = LEFT_WIDTH - widgets.SCROLLBAR_W
 local RIGHT_WIDTH = ns.Window.PAGE_W - LEFT_WIDTH
 local FOOT_H, LIST_ROWS = 34, 22   -- the list fills the panel above its hint
 local LADDER_ROWS = 9
--- The right panel from the top: the item, its stats, the listings, then the controls
-local LADDER_TOP, CONTROLS_TOP = -72, -280
+-- The right panel from the top: the item, its stats, the listings and their "1–9 of N", then
+-- the controls
+local LADDER_TOP, CONTROLS_TOP = -72, -296
 local SEARCHES_SHOWN_LIMIT = 100
 local BINDING = "MARKETWALL_BAIT_ACTION"
 
