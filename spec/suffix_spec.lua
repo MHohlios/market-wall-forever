@@ -217,6 +217,17 @@ describe("a live search for one suffix", function()
     assert.same({ { p = 5000, q = 1 } }, ns.ladders[BEAR].ladder)
   end)
 
+  it("reads a bare item ID's rows by their links, as full scans and bags key suffix gear", function()
+    local plainCloak = "|cff1eff00|Hitem:15011::::::::60:::::::::|h[Cutthroat's Cloak of the Bear]|h|r"
+    rows = {
+      { auctionID = 1, buyoutAmount = 5000, quantity = 1, itemLink = plainCloak, itemKey = { itemID = CLOAK, itemSuffix = 14301 } },
+      { auctionID = 2, buyoutAmount = 900, quantity = 1, itemLink = plainCloak, itemKey = { itemID = CLOAK, itemSuffix = 14315 } },
+    }
+    ns.SearchNow(CLOAK)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK })
+    assert.same({ { p = 900, q = 1 }, { p = 5000, q = 1 } }, ns.ladders[CLOAK].ladder)
+  end)
+
   it("records only suffix-free rows for a plain item ID", function()
     ns.SearchNow(CLOAK)
     fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK })

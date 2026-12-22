@@ -104,15 +104,20 @@ end
 -- quantity 39, and a bid of buyoutAmount on its auctionID buys one bag. (A full scan's buyout
 -- is the whole auction's.) auctions: { id, price } per row, cheapest first.
 -- Only rows of priceKey count: whether the server keeps a search to the suffix it was sent with
--- is unknown, so each row's own item key, else its link, says which suffix it is. The item key
--- comes first: this client's links don't carry the suffix where ns.PriceKey reads it.
+-- is unknown, so each row's own link or item key says which suffix it is. For a suffix key the
+-- item key comes first: this client's links don't carry the suffix where ns.PriceKey reads it,
+-- so its full scans and bags key suffix gear by the bare item ID, which goes by the link.
+local function RowKey(info, key, priceKey)
+  if type(priceKey) ~= "number" and info.itemKey then return ns.ItemKeyPriceKey(info.itemKey) end
+  return ns.PriceKey(info.itemLink) or ns.ItemKeyPriceKey(info.itemKey or key)
+end
+
 local function ReadItems(key, priceKey)
   local map, auctions = {}, {}
   local n = C_AuctionHouse.GetNumItemSearchResults(key) or 0
   for i = 1, n do
     local info = C_AuctionHouse.GetItemSearchResultInfo(key, i)
-    local rowKey = info and (info.itemKey and ns.ItemKeyPriceKey(info.itemKey) or ns.PriceKey(info.itemLink)
-      or ns.ItemKeyPriceKey(key))
+    local rowKey = info and RowKey(info, key, priceKey)
     if rowKey == priceKey and info.buyoutAmount and info.buyoutAmount > 0 then
       local qty = math.max(info.quantity or 1, 1)
       map[info.buyoutAmount] = (map[info.buyoutAmount] or 0) + qty
