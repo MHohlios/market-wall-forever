@@ -496,7 +496,11 @@ local function CreateList(parent, rows)
   -- grey = true?}, ... }   sortCol/sortDesc mark the active sort. A money column's cells hold
   -- copper, shown in the compact form, or nil for a dash, or text to show as it is. The answer
   -- column, one per table, is green and a size larger; grey columns hold supporting numbers.
+  -- Laid out again only when the columns or the sort change, not on every redraw.
+  local laidOut = {}
   function list:SetColumns(columns, sortCol, sortDesc)
+    if laidOut[1] == columns and laidOut[2] == sortCol and laidOut[3] == sortDesc then return end
+    laidOut = { columns, sortCol, sortDesc }
     self.columns = columns
     local x = 8
     for c = 1, math.max(#columns, #self.headers) do

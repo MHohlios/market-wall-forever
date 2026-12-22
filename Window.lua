@@ -37,7 +37,7 @@ function Win.Badges()
   for _, plan in ipairs(ns.Shopping.Plans()) do
     if plan.toBuy > 0 then short = short + 1 end
   end
-  return { snipes = #ns.ui.SnipeData(), shopping = short }
+  return { snipes = #ns.Passing(ns.snipes, ns.PassesSnipe), shopping = short }
 end
 
 -- 41230 as "41,230"

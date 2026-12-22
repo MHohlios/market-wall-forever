@@ -48,4 +48,25 @@ describe("Sell page deposits", function()
     assert.equal(0.05, MarketWallDB.depositRate[2])
     assert.equal(50, ns.EstimateDeposit(ITEM, 2))
   end)
+
+  it("reprices once for a bag whose items teach different rates, and again only once the bags change", function()
+    local slots = { ITEM, ITEM + 1 }
+    ns.R().supplied[ITEM + 1] = true
+    _G.C_Container = {
+      GetContainerNumSlots = function(bag) return bag == 0 and #slots or 0 end,
+      GetContainerItemInfo = function(_, slot) return { itemID = slots[slot], stackCount = 1 } end,
+    }
+    -- the same 50c deposit on a 1,000c and a 2,000c vendor price: 5% and 2.5%
+    _G.C_Item = { GetItemInfo = function(id) return "Vest", "link", 2, 18, 1, "", "", 1, "", 0, (id - ITEM + 1) * 1000, 4 end }
+    local invalidated = 0
+    ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
+
+    ns.RefreshSell()
+    assert.equal(1, invalidated)
+    ns.RefreshSell()   -- a redraw with the same bags learns the same rates in the same order
+    assert.equal(1, invalidated)
+    slots = { ITEM + 1, ITEM }   -- the bags changed, and 5% is now learnt last
+    ns.RefreshSell()
+    assert.equal(2, invalidated)
+  end)
 end)

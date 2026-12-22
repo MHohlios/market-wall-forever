@@ -122,7 +122,9 @@ describe("MarketWall's auction house window", function()
     before_each(function()
       have = {}
       _G.GetItemCount = function(id) return have[id] or 0 end
-      ns.ui.SnipeData = function() return { {}, {}, {} } end
+      -- three snipes that pass the thresholds, and one too small to
+      local snipe = { total = 100, profit = 10 ^ 6, discount = 1 }
+      ns.snipes = { snipe, snipe, snipe, { total = 100, profit = 0, discount = 1 } }
     end)
 
     after_each(function() _G.GetItemCount = nil end)
@@ -142,7 +144,7 @@ describe("MarketWall's auction house window", function()
       local rail = Window().rail
       assert.same({ true, true }, { rail.snipes.badge.shown, rail.shopping.badge.shown })
 
-      ns.ui.SnipeData = function() return {} end
+      ns.snipes = {}
       have[1] = 5
       ns.RefreshUI()
       assert.same({ false, false }, { rail.snipes.badge.shown, rail.shopping.badge.shown })
