@@ -1,43 +1,44 @@
 -- MarketWall: the Sell page.
--- Top: the item and what you are about to post, with a status line under Price each, and at
--- the right what the auction house pays against a vendor.
+-- Title bar: the item, what you have, keep and can sell, and at the right Quantity, Price each,
+-- the duration and the gold Post button.
+-- Cards under it: what you get after the cut, the deposit, against a vendor, and the status.
 -- Left: any warnings, then your bags as an icon grid, grouped by the best outlet for each item
 -- (SellBags.lua).
--- Right: a short price history chart with its stats on one line, and under it the five cheapest
--- price levels listed right now.
+-- Right: the price history chart with its stats on one line, and under it the cheapest price
+-- levels listed right now.
 -- Prices and words come from SellPricing.lua.
 local _, ns = ...
 local P, PV, Outlet = ns.SellPricing, ns.PriceView, ns.Outlet
 local ui = ns.ui
+local C = ns.FLAT
 
-local WARN, GREY, LABEL = ns.COLOR.WARN, ns.COLOR.GREY, ns.COLOR.LABEL
-local DURATIONS = { { 1, "12h" }, { 2, "24h" }, { 3, "48h" } }
+local WARN, GREY = ns.COLOR.WARN, ns.COLOR.GREY
+local NONE = GREY .. "—|r"
+local DURATIONS = { { key = 1, label = "12h" }, { key = 2, label = "24h" }, { key = 3, label = "48h" } }
 
--- The page is 782 x 480 in the window's page area, which has room to spare
-local WIDTH = 782
-local STRIP_TOP, STRIP_HEIGHT = -50, 120
-local BODY_TOP = STRIP_TOP - STRIP_HEIGHT - 6
-local BODY_HEIGHT = 480 + BODY_TOP
-local LEFT_WIDTH, RIGHT_X = 300, 312
-local POST_X, POST_WIDTH = 384, 130    -- the strip's Duration and Post column
-local ANSWER_X = POST_X + POST_WIDTH + 12
-local ANSWER_WIDTH = WIDTH - ANSWER_X - 8
-local STATUS_Y = -76                -- the status line, under Price each: up to two lines
--- the answer's breakdown: a row of its own under the status line, ending under the answer
-local BREAKDOWN_Y, BREAKDOWN_WIDTH = -104, WIDTH - 58 - 8
-local WARNINGS_GAP = 4
+-- The page fills the window's page area: the title bar, the cards, then the two panels
+local WIDTH, HEIGHT = ns.Window.PAGE_W, ns.Window.PAGE_H
+local PAD, GAP = 14, 10
+local CARDS_TOP, CARD_H = ns.widgets.TITLE_BAR_H + GAP, 60
+local CARD_WIDTHS = { 150, 110, 210 }   -- the Status card takes the rest
+local BODY_TOP = -(CARDS_TOP + CARD_H + GAP)
+local BODY_HEIGHT = HEIGHT + BODY_TOP
+local LEFT_WIDTH, RIGHT_X = 330, 331
 local RIGHT_WIDTH = WIDTH - RIGHT_X
+local WARNINGS_GAP = 4
 -- The right panel, top to bottom: the Price history title, the chart's view, the Lowest listings
 -- title, the listings and a hint under them
-local TITLE_HEIGHT, LISTINGS_TITLE_HEIGHT, HINT_HEIGHT = 14, 20, 12
-local CHART_HEIGHT, VIEW_HEIGHT = 110, 136   -- the view holds the chart, then its stats line
-local LIST_ROWS = 5
+local TITLE_Y, VIEW_TOP, HINT_HEIGHT = -8, -24, 14
+local CHART_HEIGHT, VIEW_HEIGHT = 130, 156   -- the view holds the chart, then its stats line
+local LISTINGS_TOP = VIEW_TOP - VIEW_HEIGHT - 4
+local LIST_TOP = LISTINGS_TOP - 18
+local LIST_ROWS = 9   -- what fits between LIST_TOP and the hint at the panel's foot
 
 local AUCTION_COLUMNS = {
   { "Price each", 130, nil, "Each price level listed right now, cheapest first. Click a row to set Price each to it." },
   { "Units", 80, "RIGHT", "Units listed at this price." },
   { "Running total", 110, "RIGHT", "Units listed at this price or cheaper." },
-  { "", 150, "RIGHT", cellTip = true },
+  { "", RIGHT_WIDTH - 16 - 320, "RIGHT", cellTip = true },
 }
 
 local page
@@ -97,26 +98,22 @@ local function Deposit(item, quantity)
 end
 
 -------------------------------------------------------------------------------
--- Price each: gold, silver and copper boxes
+-- Price each: one box, read as "1g 61s 5c"
 -------------------------------------------------------------------------------
 
 local function ReadPrice()
-  local function Part(box) return tonumber(box:GetText()) or 0 end
-  local price = Part(page.gold) * 10000 + Part(page.silver) * 100 + Part(page.copper)
-  return price > 0 and price or nil
+  local price = ns.ParseMoney(page.price:GetText())
+  return price and price > 0 and price or nil
 end
 
 local function SetPrice(copper)
-  copper = copper and ns.Round(copper)
-  page.gold:SetText(copper and tostring(math.floor(copper / 10000)) or "")
-  page.silver:SetText(copper and tostring(math.floor(copper % 10000 / 100)) or "")
-  page.copper:SetText(copper and tostring(copper % 100) or "")
+  page.price:SetText(copper and ns.MoneyText(ns.Round(copper)) or "")
 end
 
 -- A price set from a button or a listing row stays until the next item is picked
 local function ChoosePrice(copper)
   page.priceEdited = true
-  for _, box in ipairs({ page.gold, page.silver, page.copper }) do box:ClearFocus() end
+  page.price:ClearFocus()
   SetPrice(copper)
 end
 
@@ -146,12 +143,12 @@ local function Warnings(item, price, quantity, totals)
     outlet = item.values,  })
 end
 
+-- The cards' values, dashes without a price. The breakdown shows over the net card.
 local function ShowAnswer(answer)
-  page.answer:SetShown(answer ~= nil)
-  if not answer then return end
-  page.net:SetText(answer.net)
-  page.versus:SetText(answer.versus)
-  page.breakdown:SetText(answer.breakdown)
+  page.net:SetText(answer and answer.net or NONE)
+  page.deposit:SetText(answer and answer.deposit or NONE)
+  page.versus:SetText(answer and answer.versus or NONE)
+  page.breakdown = answer and answer.breakdown
 end
 
 -- Warnings sit above the bags, which give up the room they take
@@ -175,7 +172,7 @@ local function UpdateTotals()
   page.post:SetText(quantity and ("Post " .. quantity) or "Post")
   if not price then
     ShowAnswer(nil)
-    page.info:SetText(page.keepLine .. GREY .. "Enter a price and a quantity from 1 to " .. (page.maxQuantity or 0) .. ".|r")
+    page.info:SetText(GREY .. "Enter a price and a quantity from 1 to " .. (page.maxQuantity or 0) .. ".|r")
     ShowWarnings({})
     return
   end
@@ -184,7 +181,7 @@ local function UpdateTotals()
 
   local info = P.InfoLine(price, page.start, P.Wall(page.item.id))
   if page.notes ~= "" then info = (info ~= "" and info .. "  " or "") .. page.notes end
-  page.info:SetText(page.keepLine .. GREY .. info .. "|r")
+  page.info:SetText(info)
   local warnings = Warnings(page.item, price, quantity, totals)
   -- shown with the warnings, but not one: posting a young item needs no confirmation
   local lowData = ns.LowDataText(ns.DaysOfData(page.item.id))
@@ -315,10 +312,11 @@ local function RefreshAuctions(id)
     empty = "No auctions loaded. Press the refresh button."
   end
   page.auctions:SetData(rows, empty)
+  page.listingsTitle:SetTitle(held and ("Lowest listings · " .. held.total .. " units") or "Lowest listings")
   page.listingsAge:SetText(held and (GREY .. (held.kind == "scan" and "full scan, " or "live, ") .. ns.Ago(held.t) .. "|r") or "")
 end
 
--- What the strip's notes add after the info line: your sell price and break-even
+-- What the Status card's notes add after the info line: your sell price and break-even
 local function Notes(id)
   local notes = {}
   local entry = ns.R().watch[id]
@@ -330,26 +328,36 @@ local function Notes(id)
   return table.concat(notes, "  ·  ")
 end
 
--- The selected item's keep rule ahead of the status line, "Keeping 10 (6 in bank) · 4 to sell
--- ", or "" without a rule
-local function KeepLine(item)
-  if not item.rule then return "" end
-  local keep = item.rule.keep == ns.Shopping.ALL and "all" or tostring(item.rule.keep)
-  local bank = ns.Shopping.InBank(item.id)
-  return string.format("%sKeeping %s%s · %d to sell|r  ", LABEL, keep,
-    bank > 0 and (" (" .. bank .. " in bank)") or "", item.sellable)
+-- The title bar: the item's icon and name after it, or the page's name with nothing picked
+local function ShowTitle(item)
+  local bar = page.bar
+  bar.title:ClearAllPoints()
+  page.slot:SetShown(item ~= nil)
+  page.controls:SetShown(item ~= nil)
+  if not item then
+    bar.title:SetPoint("LEFT", PAD, 0)
+    bar.title:SetText("Sell")
+    bar.sub:SetText("")
+    return
+  end
+  page.slot:SetItem(item)
+  bar.title:SetPoint("LEFT", page.slot, "RIGHT", 8, 0)
+  bar.title:SetText(ns.ColorName(item.id))
+  local keep = item.rule and item.rule.keep
+  bar.sub:SetText(P.SubLine(item.count, keep, keep and ns.Shopping.InBank(item.id) or 0, item.sellable))
 end
 
 local function RefreshSelected(item)
   page.item = item
-  page.strip:SetShown(item ~= nil)
-  page.info:SetShown(item ~= nil)
+  ShowTitle(item)
+  page.cards:SetShown(item ~= nil)
   page.pick:SetShown(item == nil)
   page.view:SetShown(item ~= nil)
   if not item then
     page.view.id = nil   -- the item left the bags: drop its chart and stats with the listings
     ShowWarnings({})
     page.auctions:SetData({}, "Pick an item from your bags.")
+    page.listingsTitle:SetTitle("Lowest listings")
     page.listingsAge:SetText("")
     page.rowHint:SetText("")
     return
@@ -357,21 +365,17 @@ local function RefreshSelected(item)
   local id = item.id
   local entry = ns.R().watch[id]
 
-  page.slot:SetItem(item)
-  page.title:SetText(ns.ColorName(id) .. GREY .. "  ·  " .. item.count .. " in bags|r")
   page.notes = Notes(id)
-  page.keepLine = KeepLine(item)
   page.view:SetItem(id, nil, entry and entry.sell)
 
   page.maxQuantity = C_AuctionHouse.GetAvailablePostCount(item.location) or item.count
   page.start = P.StartingPrice(id)
-  local focused = page.gold:HasFocus() or page.silver:HasFocus() or page.copper:HasFocus()
-  if not page.priceEdited and not focused then SetPrice(page.start and page.start.price) end
+  if not page.priceEdited and not page.price:HasFocus() then SetPrice(page.start and page.start.price) end
   -- starts at the units beyond the keep rule; posting more asks first
   if not page.quantityEdited and not page.quantity:HasFocus() then
     page.quantity:SetText(tostring(math.min(page.maxQuantity, item.sellable)))
   end
-  for duration, radio in pairs(page.durations) do radio:SetChecked(duration == ns.Cfg("sellDuration")) end
+  page.durations:Select(ns.Cfg("sellDuration"))
   UpdateTotals()
   RefreshAuctions(id)
 end
@@ -412,158 +416,135 @@ local function Panel(parent, x, y, width, height)
   local f = CreateFrame("Frame", nil, parent)
   f:SetPoint("TOPLEFT", x, y)
   f:SetSize(width, height)
-  local bg = f:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(1, 1, 1, 0.04)
   return f
 end
 
-local function Label(parent, text, x, y)
-  local label = ns.widgets.MakeText(parent, "GameFontNormalSmall")
-  label:SetPoint("TOPLEFT", x, y)
+local function Label(parent, text)
+  local label = ns.widgets.ColorText(parent, "GameFontHighlightSmall", C.muted)
   label:SetText(text)
   return label
+end
+
+local function Tip(frame, title, body)
+  frame:SetScript("OnEnter", function(self) ns.widgets.ShowTip(self, title, body) end)
+  frame:SetScript("OnLeave", ns.widgets.HideTip)
 end
 
 -------------------------------------------------------------------------------
 -- Layout
 -------------------------------------------------------------------------------
 
-local function MoneyBox(parent, width, coin)
-  local box = ns.widgets.MakeEdit(parent, width)
-  box:SetNumeric(true)
-  box:SetJustifyH("RIGHT")
-  box:SetScript("OnTextChanged", function(_, userInput)
+-- The title bar's controls, right to left: Post, the duration, Price each and Quantity. They
+-- sit on page.controls, which hides with nothing picked.
+local FIELD_GAP = 14
+local function BuildPostControls(w, bar)
+  local c = CreateFrame("Frame", nil, bar)
+  c:SetAllPoints()
+  page.controls = c
+
+  page.post = w.MakeButton(c, "Post", 76, true)
+  bar:AddRight(page.post)
+  page.post:SetScript("OnClick", function() Post(false) end)
+
+  page.durations = w.MakeSwitch(c, DURATIONS, function(duration)
+    MarketWallDB.cfg.sellDuration = duration
+    ns.Mobs.Invalidate()   -- the duration prices the deposits in mob values and disenchant deals
+    ns.DisenchantDepositsChanged()
+    ns.RefreshUI()
+  end)
+  bar:AddRight(page.durations, GAP)
+
+  page.price = w.MakeEdit(c, 84)
+  page.price:SetJustifyH("RIGHT")
+  page.price:SetScript("OnTextChanged", function(_, userInput)
     if userInput then page.priceEdited = true end
     if page.item then
       UpdateTotals()
       RefreshAuctions(page.item.id)
     end
   end)
-  box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  box.coin = parent:CreateTexture(nil, "ARTWORK")
-  box.coin:SetSize(12, 12)
-  box.coin:SetTexture("Interface\\MoneyFrame\\UI-" .. coin .. "Icon")
-  box.coin:SetPoint("LEFT", box, "RIGHT", 2, 0)
-  return box
-end
+  page.price:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  bar:AddRight(page.price, FIELD_GAP)
+  bar:AddRight(Label(c, "Price each"))
 
--- Left of the strip: the item, Quantity and Price each
-local function BuildItemControls(w, s)
-  page.slot = ns.SellBags.ItemSlot(s, 44)
-  page.slot:SetPoint("TOPLEFT", 6, -4)
-  page.title = w.MakeText(s, "GameFontNormal")
-  page.title:SetPoint("TOPLEFT", 58, -4)
-  page.title:SetWidth(300)
-  page.title:SetWordWrap(false)
-
-  Label(s, "Quantity", 58, -27)
-  page.quantity = w.MakeEdit(s, 50)
-  page.quantity:SetNumeric(true)
-  page.quantity:SetPoint("TOPLEFT", 130, -22)
-  page.quantity:SetScript("OnTextChanged", function(_, userInput)
-    if userInput then page.quantityEdited = true end
-    if page.item then UpdateTotals() end
-  end)
-  page.quantity:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  local max = w.MakeButton(s, "Max", 44)
-  max:SetPoint("LEFT", page.quantity, "RIGHT", 4, 0)
+  local max = w.MakeButton(c, "Max", 36)
+  bar:AddRight(max, FIELD_GAP)
   max:SetScript("OnClick", function()
     page.quantityEdited = false
     page.quantity:ClearFocus()
     ns.RefreshUI()
   end)
+  page.quantity = w.MakeEdit(c, 40)
+  page.quantity:SetNumeric(true)
+  page.quantity:SetJustifyH("RIGHT")
+  page.quantity:SetScript("OnTextChanged", function(_, userInput)
+    if userInput then page.quantityEdited = true end
+    if page.item then UpdateTotals() end
+  end)
+  page.quantity:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  bar:AddRight(page.quantity, 4)
+  local quantityLabel = Label(c, "Quantity")
+  bar:AddRight(quantityLabel)
+  bar.sub:SetPoint("RIGHT", quantityLabel, "LEFT", -FIELD_GAP, 0)   -- a long sub line gives way
+end
 
-  Label(s, "Price each", 58, -53)
-  page.gold = MoneyBox(s, 40, "Gold")
-  page.gold:SetPoint("TOPLEFT", 130, -48)
-  page.silver = MoneyBox(s, 26, "Silver")
-  page.silver:SetPoint("LEFT", page.gold.coin, "RIGHT", 8, 0)
-  page.copper = MoneyBox(s, 26, "Copper")
-  page.copper:SetPoint("LEFT", page.silver.coin, "RIGHT", 8, 0)
-  local useWall = w.MakeButton(s, "Use wall", 70)
-  useWall:SetPoint("LEFT", page.copper.coin, "RIGHT", 6, 0)
+local function BuildTitleBar(w)
+  local bar = w.TitleBar(page, "Sell")
+  page.bar = bar
+  page.slot = ns.SellBags.ItemSlot(bar, 26)
+  page.slot:SetPoint("LEFT", PAD, 0)
+  BuildPostControls(w, bar)
+end
+
+-- A card: its name, then its value under it in font, wrapping within the card
+local CARD_PAD = 9
+local function Card(w, parent, x, width, name, font)
+  local card = Panel(parent, x, 0, width, CARD_H)
+  w.Fill(card, C.bar)
+  w.Border(card, C.line)
+  card:EnableMouse(true)   -- for its tooltip
+  local label = w.ColorText(card, "GameFontHighlightSmall", C.dim)
+  label:SetPoint("TOPLEFT", CARD_PAD, -CARD_PAD + 1)
+  label:SetText(name)
+  card.value = w.ColorText(card, font, C.text)
+  card.value:SetPoint("TOPLEFT", CARD_PAD, -CARD_PAD - 14)
+  card.value:SetPoint("BOTTOMRIGHT", -CARD_PAD, CARD_PAD - 4)
+  card.value:SetJustifyV("TOP")
+  return card
+end
+
+-- What you get after the cut, the deposit, against a vendor, and the status line
+local function BuildCards(w)
+  local cards = Panel(page, PAD, -CARDS_TOP, WIDTH - 2 * PAD, CARD_H)
+  page.cards = cards
+  local x = 0
+  local net = Card(w, cards, x, CARD_WIDTHS[1], "You get after cut", "GameFontNormalLarge")
+  page.net = net.value
+  net:SetScript("OnEnter", function(self)
+    if page.breakdown then w.ShowTip(self, "You get after cut", page.breakdown) end
+  end)
+  net:SetScript("OnLeave", w.HideTip)
+  x = x + CARD_WIDTHS[1] + GAP
+  local deposit = Card(w, cards, x, CARD_WIDTHS[2], "Deposit", "GameFontNormalLarge")
+  page.deposit = deposit.value
+  Tip(deposit, "Deposit", "Counted here as a cost, the worst case. The game refunds the deposit when the auction sells, and keeps it if the auction expires or you cancel it.")
+  x = x + CARD_WIDTHS[2] + GAP
+  page.versus = Card(w, cards, x, CARD_WIDTHS[3], "Vendor instead", "GameFontHighlightSmall").value
+  x = x + CARD_WIDTHS[3] + GAP
+  local status = Card(w, cards, x, WIDTH - 2 * PAD - x, "Status", "GameFontHighlightSmall")
+  page.info = status.value
+
+  local useWall = w.MakeButton(status, "Use wall", 64)
+  useWall:SetHeight(18)
+  useWall:SetPoint("TOPRIGHT", -5, -5)
   useWall:SetScript("OnClick", function()
     if page.item then ChoosePrice(P.Wall(page.item.id)) end
     ns.RefreshUI()
   end)
-  useWall:SetScript("OnEnter", function(self)
-    w.ShowTip(self, "Use wall", "Sets Price each to the wall: the lowest price level with real supply behind it.")
-  end)
-  useWall:SetScript("OnLeave", w.HideTip)
-end
+  Tip(useWall, "Use wall", "Sets Price each to the wall: the lowest price level with real supply behind it.")
 
--- Middle of the strip: Duration and the Post button
-local function BuildPostControls(w, s)
-  Label(s, "Duration", POST_X, -4)
-  page.durations = {}
-  for i, def in ipairs(DURATIONS) do
-    local duration = def[1]
-    local radio = CreateFrame("CheckButton", nil, s, "UIRadioButtonTemplate")
-    radio:SetSize(16, 16)
-    radio:SetPoint("TOPLEFT", POST_X - 2 + (i - 1) * 46, -20)
-    radio:SetScript("OnClick", function()
-      MarketWallDB.cfg.sellDuration = duration
-      ns.Mobs.Invalidate()   -- the duration prices the deposits in mob values and disenchant deals
-      ns.DisenchantDepositsChanged()
-      ns.RefreshUI()
-    end)
-    local label = w.MakeText(s, "GameFontHighlightSmall")
-    label:SetPoint("LEFT", radio, "RIGHT", 2, 0)
-    label:SetText(def[2])
-    page.durations[duration] = radio
-  end
-
-  page.post = w.MakeButton(s, "Post", POST_WIDTH)
-  page.post:SetHeight(26)
-  page.post:SetPoint("TOPLEFT", POST_X, -44)
-  page.post:SetScript("OnClick", function() Post(false) end)
-end
-
--- Right of the strip: the answer, what the auction house pays against a vendor, with one line
--- of how it adds up
-local function BuildAnswer(w, s)
-  local a = CreateFrame("Frame", nil, s)
-  a:SetPoint("TOPLEFT", ANSWER_X, 0)
-  a:SetSize(ANSWER_WIDTH, STRIP_HEIGHT)
-  page.answer = a
-  Label(a, "You get from the auction house", 0, -4)
-  page.net = w.MakeText(a, "GameFontNormalLarge")
-  page.net:SetPoint("TOPLEFT", 0, -20)
-  page.versus = w.MakeText(a, "GameFontHighlightSmall")
-  page.versus:SetPoint("TOPLEFT", 0, -42)
-  page.versus:SetWidth(ANSWER_WIDTH)   -- a long gold comparison wraps onto a second line
-  -- wider than the answer column, reaching left under the Post column, so the line stays one line
-  page.breakdown = w.MakeText(a, "GameFontHighlightSmall", "RIGHT")
-  page.breakdown:SetPoint("TOPRIGHT", 0, BREAKDOWN_Y)
-  page.breakdown:SetWidth(BREAKDOWN_WIDTH)
-  page.breakdown:SetWordWrap(false)
-
-  -- font strings take no mouse, so a frame over the breakdown carries the deposit's tooltip
-  local depositTip = CreateFrame("Frame", nil, a)
-  depositTip:SetPoint("TOPRIGHT", 0, BREAKDOWN_Y + 2)
-  depositTip:SetSize(BREAKDOWN_WIDTH, 16)
-  depositTip:EnableMouse(true)
-  depositTip:SetScript("OnEnter", function(self)
-    w.ShowTip(self, "Deposit", "Counted here as a cost, the worst case. The game refunds the deposit when the auction sells, and keeps it if the auction expires or you cancel it.")
-  end)
-  depositTip:SetScript("OnLeave", w.HideTip)
-end
-
-local function BuildStrip(w)
-  local s = Panel(page, 0, STRIP_TOP, WIDTH, STRIP_HEIGHT)
-  page.strip = s
-  BuildItemControls(w, s)
-  BuildPostControls(w, s)
-  BuildAnswer(w, s)
-
-  page.info = w.MakeText(s, "GameFontHighlightSmall")
-  page.info:SetPoint("TOPLEFT", 58, STATUS_Y)
-  page.info:SetSize(ANSWER_X - 58 - 8, STATUS_Y - BREAKDOWN_Y - 2)   -- two lines, above the breakdown
-  page.info:SetJustifyV("TOP")
-
-  page.pick = w.MakeText(page, "GameFontDisable", "CENTER")
-  page.pick:SetPoint("TOPLEFT", 0, STRIP_TOP - 30)
+  page.pick = w.ColorText(page, "GameFontHighlight", C.faint, "CENTER")
+  page.pick:SetPoint("TOPLEFT", 0, -CARDS_TOP - CARD_H / 2 + 6)
   page.pick:SetPoint("RIGHT")
   page.pick:SetText("Pick an item from your bags below to price it and post it.")
 end
@@ -572,39 +553,42 @@ end
 local function BuildWarnings(w)
   page.warnings = Panel(page, 0, BODY_TOP, LEFT_WIDTH, 0)
   page.warnings:Hide()
+  w.Fill(page.warnings, C.bar)
   local bar = page.warnings:CreateTexture(nil, "BORDER")
   bar:SetColorTexture(1, 0.69, 0.34, 0.8)
   bar:SetPoint("TOPLEFT")
   bar:SetPoint("BOTTOMLEFT")
   bar:SetWidth(3)
   page.warning = w.MakeText(page.warnings, "GameFontHighlightSmall")
-  page.warning:SetPoint("TOPLEFT", 10, -5)
-  page.warning:SetWidth(LEFT_WIDTH - 16)
+  page.warning:SetPoint("TOPLEFT", 12, -5)
+  page.warning:SetWidth(LEFT_WIDTH - 20)
   page.warning:SetSpacing(2)
+end
+
+local function PanelTitle(w, parent, text, y)
+  local title = w.PanelTitle(parent)
+  title:SetPoint("TOPLEFT", 12, y)
+  title:SetTitle(text)
+  return title
 end
 
 local function BuildListings(w)
   local r = Panel(page, RIGHT_X, BODY_TOP, RIGHT_WIDTH, BODY_HEIGHT)
   page.listings = r
 
-  Label(r, "Price history", 8, -4)
-  local function BesideTitle(switch) switch:SetPoint("RIGHT", r, "TOPRIGHT", -8, -TITLE_HEIGHT / 2 - 2) end
+  PanelTitle(w, r, "Price history", TITLE_Y)
+  local function BesideTitle(switch) switch:SetPoint("TOPRIGHT", r, "TOPRIGHT", -12, TITLE_Y + 4) end
   page.view = PV.CreateView(r, {
-    width = RIGHT_WIDTH - 12, chartHeight = CHART_HEIGHT, ranges = true, placeRanges = BesideTitle, statsLine = true,
+    width = RIGHT_WIDTH - 20, chartHeight = CHART_HEIGHT, ranges = true, placeRanges = BesideTitle, statsLine = true,
   })
-  page.view:SetPoint("TOPLEFT", 4, -TITLE_HEIGHT)
+  page.view:SetPoint("TOPLEFT", 8, VIEW_TOP)
 
-  local top = -TITLE_HEIGHT - VIEW_HEIGHT
-  local rule = r:CreateTexture(nil, "BORDER")
-  rule:SetColorTexture(1, 1, 1, 0.1)
-  rule:SetHeight(1)
-  rule:SetPoint("TOPLEFT", 0, top)
-  rule:SetPoint("RIGHT")
-  Label(r, "Lowest listings", 8, top - 6)
+  local top = LISTINGS_TOP
+  page.listingsTitle = PanelTitle(w, r, "Lowest listings", top - 4)
   local refresh = w.MakeButton(r, "", 26)
   page.refresh = refresh
-  refresh:SetHeight(20)
-  refresh:SetPoint("TOPRIGHT", -4, top)
+  refresh:SetHeight(18)
+  refresh:SetPoint("TOPRIGHT", -12, top)
   local icon = refresh:CreateTexture(nil, "OVERLAY")
   icon:SetTexture("Interface\\Buttons\\UI-RefreshButton")
   icon:SetSize(14, 14)
@@ -619,9 +603,8 @@ local function BuildListings(w)
   page.listingsAge = w.MakeText(r, "GameFontHighlightSmall", "RIGHT")
   page.listingsAge:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
 
-  top = top - LISTINGS_TITLE_HEIGHT
   page.auctions = w.CreateList(r, LIST_ROWS)
-  page.auctions:SetPoint("TOPLEFT", 0, top)
+  page.auctions:SetPoint("TOPLEFT", 0, LIST_TOP)
   page.auctions:SetSize(RIGHT_WIDTH, w.ListHeight(LIST_ROWS))
   page.auctions:SetColumns(AUCTION_COLUMNS)
   page.auctions.empty:SetWidth(RIGHT_WIDTH - 20)
@@ -629,22 +612,28 @@ local function BuildListings(w)
     ChoosePrice(entry.price)
     ns.RefreshUI()
   end
-  page.rowHint = w.MakeText(r, "GameFontDisableSmall")
-  page.rowHint:SetPoint("TOPLEFT", 8, top - 2 - w.ListHeight(LIST_ROWS))
-  page.rowHint:SetSize(RIGHT_WIDTH - 16, HINT_HEIGHT - 2)
+  page.rowHint = w.ColorText(r, "GameFontHighlightSmall", C.faint)
+  page.rowHint:SetPoint("TOPLEFT", 12, LIST_TOP - 2 - w.ListHeight(LIST_ROWS))
+  page.rowHint:SetSize(RIGHT_WIDTH - 24, HINT_HEIGHT - 2)
 end
 
 function ns.BuildSellPage(parent)
   local w = ns.widgets
   page = CreateFrame("Frame", nil, parent)
-  page:SetPoint("TOPLEFT", 0, -w.CONTENT_DROP)
+  page:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
   page:SetPoint("BOTTOMRIGHT")
 
-  BuildStrip(w)
+  BuildTitleBar(w)
+  BuildCards(w)
   BuildWarnings(w)
   local bags = Panel(page, 0, BODY_TOP, LEFT_WIDTH, BODY_HEIGHT)
   page.bags = bags
   page.grid = ns.SellBags.Grid(bags, LEFT_WIDTH, Select, KeepMenu)
+  local divider = page:CreateTexture(nil, "BORDER")
+  divider:SetPoint("TOPLEFT", LEFT_WIDTH, BODY_TOP)
+  divider:SetPoint("BOTTOMLEFT", LEFT_WIDTH, 0)
+  divider:SetWidth(1)
+  w.SetColor(divider, C.line)
   BuildListings(w)
 
   -- bags change after posting, selling or looting; the main frame redraws when dirty

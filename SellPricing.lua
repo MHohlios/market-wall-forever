@@ -72,9 +72,9 @@ function P.Totals(price, quantity, deposit, vendorEach, cut)
   return t
 end
 
--- The answer at the top right of the Sell page, from P.Totals: net is what the auction house pays
--- after the cut and deposit; versus compares it with a vendor, green when posting wins and red
--- when the vendor pays as much or more; breakdown is one grey line of how net comes about.
+-- The Sell page's cards, from P.Totals: net is what the auction house pays after the cut and
+-- deposit; deposit is the deposit; versus compares net with a vendor, green when posting wins and
+-- red when the vendor pays as much or more; breakdown is one grey line of how net comes about.
 function P.Answer(t, quantity, price, cut)
   local net = (t.net > 0 and VALUE or LOSS) .. ns.Money(t.net) .. "|r"
 
@@ -95,7 +95,17 @@ function P.Answer(t, quantity, price, cut)
   local breakdown = GREY .. string.format("%d × %s = %s · %d%% cut -%s · deposit -%s",
     quantity, ns.MoneyFaded(price), ns.MoneyFaded(t.total), ns.Round(cut * 100),
     ns.MoneyFaded(shownCut), ns.MoneyFaded(t.deposit)) .. "|r"
-  return { net = net, versus = versus, breakdown = breakdown }
+  return { net = net, deposit = ns.Money(t.deposit), versus = versus, breakdown = breakdown }
+end
+
+-- The title bar's line after the item's name: "you have 12 · keep 4 (6 in bank) · 8 to sell",
+-- or "you have 12" without a keep rule. keep: the rule's Keep, ns.Shopping.ALL or nil; bank:
+-- units in the bank.
+function P.SubLine(count, keep, bank, sellable)
+  local line = "you have " .. count
+  if not keep then return line end
+  local kept = keep == ns.Shopping.ALL and "all" or tostring(keep)
+  return string.format("%s · keep %s%s · %d to sell", line, kept, bank > 0 and (" (" .. bank .. " in bank)") or "", sellable)
 end
 
 -- The line for a price that matches the item's bait, nil when it does not

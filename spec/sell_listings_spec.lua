@@ -1,8 +1,9 @@
 local addon = require("spec.helpers.addon")
 
--- The Sell page's Lowest listings: the five cheapest price levels, and a count of the rest
+-- The Sell page's Lowest listings, the nine cheapest price levels with a count of the rest, and
+-- the cards and title bar over them
 describe("Sell page listings", function()
-  local ITEM = 7001
+  local ITEM, ROWS = 7001, 9
   local ns, page, pick, shown, hint
 
   before_each(function()
@@ -17,7 +18,7 @@ describe("Sell page listings", function()
     page = ns.BuildSellPage(CreateFrame("Frame"))
     page.auctions.SetData = function(_, rows) shown = rows end
     page.rowHint.SetText = function(_, text) hint = text end
-    for _, box in ipairs({ page.gold, page.silver, page.copper, page.quantity }) do
+    for _, box in ipairs({ page.price, page.quantity }) do
       box.GetText = function() return "" end
     end
     ns.RefreshUI = ns.RefreshSell
@@ -51,44 +52,94 @@ describe("Sell page listings", function()
     pick(ITEM)
   end
 
-  it("shows the five cheapest levels and counts the rest", function()
-    Listed(11)
-    assert.equal(5, #shown)
+  local function Prices()
+    local prices = {}
+    for i, row in ipairs(shown) do prices[i] = row.price end
+    return prices
+  end
+
+  it("shows the nine cheapest levels and counts the rest", function()
+    Listed(15)
+    assert.equal(ROWS, #shown)
     assert.equal(1001, shown[1].price)
-    assert.equal(1005, shown[5].price)
+    assert.equal(1009, shown[ROWS].price)
     assert.truthy(hint:find("+ 6 more price levels", 1, true))
   end)
 
   it("says one more level in the singular", function()
-    Listed(6)
+    Listed(ROWS + 1)
     assert.truthy(hint:find("+ 1 more price level ", 1, true))
   end)
 
-  -- Price each as typed: silver and copper
+  -- Price each as typed
   local function Priced(copper)
-    page.silver.GetText = function() return tostring(math.floor(copper / 100)) end
-    page.copper.GetText = function() return tostring(copper % 100) end
+    page.price.GetText = function() return ns.MoneyText(copper) end
   end
 
   it("keeps your price in view as the last row when it sits past the cheapest levels", function()
-    Priced(1008)
-    Listed(11)
-    assert.equal(5, #shown)
-    assert.same({ 1001, 1002, 1003, 1004, 1008 }, { shown[1].price, shown[2].price, shown[3].price, shown[4].price, shown[5].price })
-    assert.is_true(shown[5].selected)
+    Priced(1012)
+    Listed(15)
+    assert.same({ 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012 }, Prices())
+    assert.is_true(shown[ROWS].selected)
     assert.truthy(hint:find("+ 6 more price levels", 1, true))
   end)
 
-  it("leaves the cheapest five as they are when your price sits among them", function()
+  it("leaves the cheapest levels as they are when your price sits among them", function()
     Priced(1003)
-    Listed(11)
-    assert.equal(1005, shown[5].price)
+    Listed(15)
+    assert.equal(1009, shown[ROWS].price)
     assert.is_true(shown[3].selected)
   end)
 
-  it("shows every level, with no count, when five or fewer are listed", function()
+  it("shows every level, with no count, when nine or fewer are listed", function()
     Listed(3)
     assert.equal(3, #shown)
     assert.equal("Click a row to price at it.", hint)
+  end)
+
+  it("titles the listings with the units listed", function()
+    local title
+    page.listingsTitle.SetTitle = function(_, text) title = text end
+    Listed(4)
+    assert.equal("Lowest listings · 8 units", title)
+  end)
+
+  describe("cards and title bar", function()
+    local texts
+
+    before_each(function()
+      texts = {}
+      for _, key in ipairs({ "net", "deposit", "versus", "info" }) do
+        page[key].SetText = function(_, text) texts[key] = text end
+      end
+      page.bar.sub.SetText = function(_, text) texts.sub = text end
+    end)
+
+    it("show the existing pricing's answer, deposit, vendor comparison and status", function()
+      Priced(1001)
+      page.quantity.GetText = function() return "1" end
+      Listed(4)
+      local P, cut = ns.SellPricing, ns.Cfg("ahCut")
+      local answer = P.Answer(P.Totals(1001, 1, 50, 1000, cut), 1, 1001, cut)
+      assert.same({ answer.net, answer.deposit, answer.versus },
+        { texts.net, texts.deposit, texts.versus })
+      assert.equal(P.InfoLine(1001, P.StartingPrice(ITEM), P.Wall(ITEM)), texts.info)
+    end)
+
+    it("show dashes and ask for a price without one", function()
+      Listed(4)
+      assert.equal("—", addon.Plain(texts.net))
+      assert.equal("—", addon.Plain(texts.deposit))
+      assert.truthy(addon.Plain(texts.info):find("Enter a price", 1, true))
+    end)
+
+    it("say how many you have and can sell, with the keep rule", function()
+      Listed(1)
+      assert.equal("you have 1", texts.sub)
+      _G.C_Item.GetItemCount = function() return 1 end   -- the one in the bags, none in the bank
+      ns.R().shopping[ITEM] = { keep = ns.Shopping.ALL }
+      ns.RefreshSell()
+      assert.equal("you have 1 · keep all · 0 to sell", texts.sub)
+    end)
   end)
 end)
