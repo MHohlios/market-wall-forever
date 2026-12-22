@@ -365,23 +365,23 @@ end
 function ns.Name(key)
   local r = ns.R()
   local cached = r.names[key]
-  local name, fallback
+  local name, baseName
   if type(key) == "number" then
     if cached then return cached end
     name = ItemInfoName(key)
   else
-    fallback = ItemInfoName(ns.BaseID(key))
-    -- the base name, cached for suffix keys before they were named by item key, is replaced
-    if cached and cached ~= fallback then return cached end
+    baseName = ItemInfoName(ns.BaseID(key))
+    -- the base name, cached for suffix keys before they were named by item key, is replaced;
+    -- a cached name is trusted only once it differs from a known base name
+    if cached and baseName and cached ~= baseName then return cached end
     name = ItemKeyName(key)
   end
   if name then
     r.names[key] = name
     return name
   end
-  if fallback then return fallback end
-  if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(ns.BaseID(key)) end
-  return "item:" .. key
+  if not baseName and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(ns.BaseID(key)) end
+  return cached or baseName or ("item:" .. key)
 end
 
 -- The item ID in an item link, nil for anything else

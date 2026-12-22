@@ -216,7 +216,9 @@ end
 local function Search(text)
   text = strtrim(text or "")
   local category, path = View.Picked(View.Categories(), tree)
-  local query = View.Query(text, category)
+  -- the base name goes to the server; View.Refresh keeps the rows named with the full text
+  local base = View.BaseText(text)
+  local query = View.Query(base or text, category)
   if not query then return false end
   local blocked = ns.TradeBlocked()
   if blocked then ns.Print(blocked) return false end
@@ -224,7 +226,7 @@ local function Search(text)
     ns.Print("The auction house is busy. Search again in a moment.")
     return false
   end
-  search = { text = text, path = path, results = {}, waiting = true, query = query, base = View.BaseText(text) }
+  search = { text = text, path = path, results = {}, waiting = true, base = base }
   if text ~= "" then ns.ItemSearch.Remember(ns.R().buySearches, text, RECENT) end
   page.box:SetText(text)
   page.box:ClearFocus()
@@ -260,15 +262,7 @@ local function OnBrowseEvent(event, added)
       search.superseded = true
       return
     end
-    local results = C_AuctionHouse.GetBrowseResults() or {}
-    if #results == 0 and search.base and not search.retried and C_AuctionHouse.IsThrottledMessageSystemReady() then
-      -- nothing for the full name: search the base name, and View.Refresh keeps the full name's rows
-      search.retried = true
-      search.query.searchString = search.base
-      C_AuctionHouse.SendBrowseQuery(search.query)
-      return
-    end
-    search.results, search.waiting = results, false
+    search.results, search.waiting = C_AuctionHouse.GetBrowseResults() or {}, false
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
     if search.waiting or search.superseded then return end
     for _, result in ipairs(added or {}) do search.results[#search.results + 1] = result end

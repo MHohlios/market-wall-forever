@@ -346,4 +346,11 @@ describe("a random-suffix item's name", function()
     assert.equal("Ironhide Belt of Healing", ns.Name(HEALING))
     assert.equal("Ironhide Belt of Healing", ns.R().names[HEALING])
   end)
+
+  it("replaces a base name cached the old way while the base item's own info is loading", function()
+    ns.R().names[HEALING] = "Ironhide Belt"
+    _G.C_Item.GetItemInfo = function() end
+    assert.equal("Ironhide Belt of Healing", ns.Name(HEALING))
+    assert.equal("Ironhide Belt of Healing", ns.R().names[HEALING])
+  end)
 end)
