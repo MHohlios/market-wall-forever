@@ -1,7 +1,9 @@
 -- MarketWall: the Buy page (Search on the window's rail). Searches the auction house by category
 -- and by name, as the game's Browse tab does, so it finds every item listed. Left: the game's
--- categories. Middle: the results. Right: the picked item's live listings and Buy N at most X
--- each, which buys through ns.BuyUnder (Buy.lua).
+-- categories. Middle: the results. Picking a result folds the categories away and turns the
+-- right side into the item's buy page: a verdict on its cheapest listing against its last 30
+-- days, cards, the price chart, its live listings and Buy N at most X each, which buys through
+-- ns.BuyUnder (Buy.lua).
 local _, ns = ...
 local W, P, PV, S = ns.Wall, ns.SellPricing, ns.PriceView, ns.Shopping
 local C = ns.FLAT
@@ -9,19 +11,39 @@ local C = ns.FLAT
 local View = {}
 ns.BuyView = View
 
-local GREY, WARN = ns.COLOR.GREY, ns.COLOR.WARN
+local GREY, WARN, VALUE = ns.COLOR.GREY, ns.COLOR.WARN, ns.COLOR.VALUE
 local RECENT = 3
 local SORTS = { { sortOrder = 0, reverseSort = false } }   -- by price, as Scan.lua sorts
 -- every quality, as the Browse tab searches by default
 local QUALITIES = { "PoorQuality", "CommonQuality", "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality" }
 
+-- The verdict: more than this percent off the 30 d median is a good or a high price, and the
+-- bottom and top fifth of the 30 d range get a word of their own
+local VERDICT_PCT, RANGE_EDGE = 10, 0.2
+local VERDICTS = {
+  good = { word = "Good price", color = ns.COLOR.GAIN, edge = { 0.310, 0.765, 0.420, 1 } },
+  normal = { word = "Normal price", color = VALUE, edge = C.dim },
+  high = { word = "High", color = ns.COLOR.LOSS, edge = { 0.878, 0.376, 0.376, 1 } },
+  history = { word = "Not enough history", color = GREY, edge = C.border },
+}
+
 -- The page fills the window's page area, 830 x 555: the title bar, then the category tree,
--- the results and the picked item's column side by side
-local TREE_W, RESULTS_W = 170, 330
+-- the results and the picked item's column side by side. With a result picked, the narrower
+-- results and the item's buy page.
+local TREE_W, RESULTS_W, PICKED_RESULTS_W = 170, 330, 300
+local DETAIL_W = ns.Window.PAGE_W - PICKED_RESULTS_W
 local TREE_TOP, TREE_ROW_H, TREE_ROWS, TREE_TEXT_X, TREE_INDENT = 6, 18, 28, 18, 14
 local RECENT_GAP = 8
 local COLUMN_TITLE_H, BUY_BLOCK_H = 24, 92
-local RESULT_ROWS, LISTING_ROWS = 22, 18
+local RESULT_ROWS, LISTING_ROWS = 22, 5
+-- The buy page, top to bottom under the item's title bar: the verdict, the cards, the Price
+-- history title and its chart view, then the listings, their hint and the Buy block
+local PAD, GAP = 14, 8
+local VERDICT_TOP, VERDICT_H = ns.widgets.TITLE_BAR_H + GAP, 28
+local CARDS_TOP, CARD_H, CARD_PAD = VERDICT_TOP + VERDICT_H + GAP, 50, 9
+local HISTORY_TOP = CARDS_TOP + CARD_H + 10
+local VIEW_TOP, CHART_H, VIEW_H = HISTORY_TOP + 16, 90, 116   -- the view: the chart, then its stats line
+local LISTINGS_TOP = VIEW_TOP + VIEW_H + 4
 
 local RESULT_COLUMNS = {
   { "Item", 128, nil, "Every item listed in the picked category whose name matches. Click a row for its live listings." },
@@ -29,11 +51,18 @@ local RESULT_COLUMNS = {
   { "Wall", 62, "RIGHT", "MarketWall's wall: the lowest price level with real supply behind it. No wall: MarketWall has only older history for the item. A dash: MarketWall has never recorded it.", money = true },
   { "Listed", 55, "RIGHT", "Units listed right now." },
 }
+-- With a result picked, the Wall moves into a card
+local PICKED_RESULT_COLUMNS = {
+  { "Item", 150, nil, RESULT_COLUMNS[1][4] },
+  { "Cheapest", 72, "RIGHT", RESULT_COLUMNS[2][4], money = true },
+  { "Listed", 55, "RIGHT", RESULT_COLUMNS[4][4] },
+}
+-- Price each is wide enough for "169g 88s 90c"
 local LISTING_COLUMNS = {
-  { "Price each", 96, nil, "Each price level listed right now, cheapest first. Click a row to set Max each to it." },
-  { "Units", 56, "RIGHT", "Units listed at this price." },
-  { "Running", 70, "RIGHT", "Units listed at this price or cheaper." },
-  { "", 92, "RIGHT", cellTip = true },
+  { "Price each", 140, nil, "Each price level listed right now, cheapest first. Click a row to set Max each to it." },
+  { "Units", 70, "RIGHT", "Units listed at this price." },
+  { "Running", 80, "RIGHT", "Units listed at this price or cheaper." },
+  { "", 200, "RIGHT", cellTip = true },
 }
 
 local page
@@ -116,6 +145,38 @@ function View.Plan(ladder, max, typed)
     plan.levels = i
   end
   return plan
+end
+
+-- A price against a median, in whole percent: -18 for 18% under, 24 for 24% over
+function View.MedianPct(price, median)
+  return ns.Round((price / median - 1) * 100)
+end
+
+-- Where a price sits in a summary's low to high, from 0 to 1, held to that span; nil when the
+-- summary has no span
+function View.RangePosition(price, summary)
+  if summary.high <= summary.low then return nil end
+  return math.max(0, math.min(1, (price - summary.low) / (summary.high - summary.low)))
+end
+
+-- Is the cheapest listing a good price? Against month, the item's last 30 days (PV.Month), with
+-- days of data as the low-data flag counts them: { kind, word, detail }, kind one of good,
+-- normal, high, or history when there is too little to judge by
+function View.Verdict(cheapest, month, days)
+  if not month or ns.IsLowData(days) then
+    return { kind = "history", word = VERDICTS.history.word, detail = "only " .. days .. (days == 1 and " day" or " days") .. " recorded" }
+  end
+  local pct = View.MedianPct(cheapest, month.median)
+  local kind = (pct < -VERDICT_PCT and "good") or (pct > VERDICT_PCT and "high") or "normal"
+  local detail = pct == 0 and "at its 30 d median"
+    or string.format("%d%% %s its 30 d median", math.abs(pct), pct < 0 and "under" or "over")
+  local position = View.RangePosition(cheapest, month)
+  if position and position <= RANGE_EDGE then
+    detail = detail .. ", near the bottom of its 30 d range"
+  elseif position and position >= 1 - RANGE_EDGE then
+    detail = detail .. ", near the top of its 30 d range"
+  end
+  return { kind = kind, word = VERDICTS[kind].word, detail = detail }
 end
 
 -- Buys up to n units at or under max each, with BuyUnder's checks, quote and confirm
@@ -227,6 +288,7 @@ local function Search(text)
     return false
   end
   search = { text = text, path = path, results = {}, waiting = true, base = base }
+  selected = nil   -- the categories come back with the new results
   if text ~= "" then ns.ItemSearch.Remember(ns.R().buySearches, text, RECENT) end
   page.box:SetText(text)
   page.box:ClearFocus()
@@ -236,9 +298,10 @@ local function Search(text)
 end
 
 -- A category picked or put back lists its items, with the typed name if any. With neither,
--- the page goes back to how it opened.
+-- the page goes back to how it opened. Either way no result stays picked.
 local function PickCategory(top, sub)
   View.Pick(tree, top, sub)
+  selected = nil
   local text = strtrim(page.box:GetText() or "")
   if text == "" and not View.Picked(View.Categories(), tree) then
     search = nil
@@ -318,13 +381,54 @@ local function EmptyListings(held)
   return "No auctions loaded."
 end
 
--- "Runecloth · wall 42s · 7 d median 44s · you have 6"
-local function TitleText(key)
-  local wall = P.Wall(key)
-  local week = PV.Summary(PV.InRange(ns.Series(key), 7, time()))
-  return ns.ColorName(key) .. GREY .. "  ·  " .. (wall and ("wall " .. ns.Money(wall)) or "no wall")
-    .. (week and ("  ·  7 d median " .. ns.Money(week.median)) or "")
-    .. "  ·  you have " .. S.Have(key) .. "|r"
+-- The picked result's cheapest listing and units listed: from its live listings once they
+-- load, else as the search found them
+local function Listed(row, held)
+  if held and held.ladder[1] then return held.ladder[1].p, held.total end
+  return row.cheapest, row.listed
+end
+
+-- The item's title bar: its icon, its name, and "you have 6 · 28 listed"
+local function RefreshTitle(key, listed)
+  page.icon:SetTexture(ns.Icon(key))
+  page.bar.sub:SetText("you have " .. S.Have(key) .. " · " .. listed .. " listed")
+  page.bar:FitTitle(ns.ColorName(key), page.icon, page.titleEnd, 0)
+end
+
+local function ShowVerdict(verdict)
+  local look = VERDICTS[verdict.kind]
+  page.verdict.text:SetText(look.color .. verdict.word .. "|r" .. GREY .. " · " .. verdict.detail .. "|r")
+  ns.widgets.SetColor(page.verdict.edge, look.edge)
+end
+
+-- The cheapest now, the 30 d median with the cheapest against it, the 30 d range with a mark
+-- where the cheapest sits, and the wall
+local function CardTexts(key, cheapest, month)
+  local wall = View.WallCell(key)
+  local texts = {
+    cheapest = ns.MoneyShort(cheapest),
+    wall = type(wall) == "number" and ns.MoneyShort(wall) or wall,
+    median = GREY .. "—|r", range = GREY .. "—|r",
+  }
+  if month then
+    local pct = View.MedianPct(cheapest, month.median)
+    local color = (pct < 0 and ns.COLOR.GAIN) or (pct > 0 and ns.COLOR.LOSS) or GREY
+    texts.median = ns.MoneyShort(month.median) .. "  " .. color .. (pct > 0 and "+" or "") .. pct .. "%|r"
+    texts.range = PV.RangeText(month)
+  end
+  return texts
+end
+
+local function RefreshCards(key, cheapest, month)
+  local texts = CardTexts(key, cheapest, month)
+  for name, text in pairs(texts) do page.cards[name]:SetText(text) end
+  local position = month and View.RangePosition(cheapest, month)
+  local mark = page.rangeMark
+  mark:SetShown(position ~= nil)
+  if position then
+    mark:ClearAllPoints()
+    mark:SetPoint("LEFT", page.rangeBar, "LEFT", position * (page.rangeBar:GetWidth() - 2), 0)
+  end
 end
 
 local function RefreshListings(key, held, plan)
@@ -352,15 +456,12 @@ function View.PlanText(plan, held)
     ns.COLOR.VALUE .. ns.Money(plan.cost), GREY, ns.Money(plan.cost / plan.units))
 end
 
-local function RefreshDetail()
+-- The listings and the Buy block, which follow N and Max each as they are typed
+local function RefreshPlan()
   local key = selected
-  page.detail:SetShown(key ~= nil)
-  page.pick:SetShown(key == nil)
-  if not key then return end
   local held = ns.ladders[key]
   if not maxEdited then maxEach = View.DefaultMax(key, held) end
   local plan = View.Plan(held and held.ladder, maxEach, typedN)
-  page.title:SetText(TitleText(key))
   RefreshListings(key, held, plan)
   if not page.max:HasFocus() then page.max:SetText(maxEach and ns.MoneyText(maxEach) or "") end
   if not page.n:HasFocus() then page.n:SetText(tostring(plan.n)) end
@@ -372,21 +473,50 @@ local function RefreshDetail()
   page.watch:SetText(ns.IsWatched(key) and "Stop watching" or "Watch")
 end
 
--- The results column, x from the page's left, under the title bar
-local function PlaceResults(x)
-  page.middle:SetPoint("TOPLEFT", x, -ns.widgets.TITLE_BAR_H)
-  page.middle:SetPoint("BOTTOMLEFT", x, 0)
+-- The picked result's buy page; row: its result
+local function RefreshDetail(row)
+  local key = selected
+  page.detail:SetShown(key ~= nil)
+  page.pick:SetShown(key == nil)
+  if not key then return end
+  local cheapest, listed = Listed(row, ns.ladders[key])
+  local month = PV.Month(key, time())
+  RefreshTitle(key, listed)
+  ShowVerdict(View.Verdict(cheapest, month, ns.DaysOfData(key)))
+  RefreshCards(key, cheapest, month)
+  page.view:SetItem(key)
+  RefreshPlan()
 end
 
--- The tree shows while the game's category list is loaded; the results take its place without
+-- The columns. With nothing picked: the tree, while the game's category list is loaded, then
+-- the results, then the right column. With a result picked the tree folds away, the results
+-- narrow and drop their Wall column, and Categories in their title brings the tree back.
+local function Arrange(picked, hasTree)
+  local arrangement = (picked and "picked" or "open") .. (hasTree and " with tree" or "")
+  if page.arrangement == arrangement then return end
+  page.arrangement = arrangement
+  local w, m = ns.widgets, page.middle
+  local showTree = hasTree and not picked
+  page.tree:SetShown(showTree)
+  local x, width = showTree and TREE_W or 0, picked and PICKED_RESULTS_W or RESULTS_W
+  m:SetPoint("TOPLEFT", x, -w.TITLE_BAR_H)
+  m:SetPoint("BOTTOMLEFT", x, 0)
+  m:SetWidth(width)
+  page.results:SetSize(width - w.SCROLLBAR_W - 1, w.ListHeight(RESULT_ROWS))
+  page.results:SetColumns(picked and PICKED_RESULT_COLUMNS or RESULT_COLUMNS)
+  page.results.empty:SetWidth(width - 20)
+  local categories = picked and hasTree
+  page.categories:SetShown(categories)
+  if categories then
+    page.header:SetPoint("RIGHT", page.categories, "LEFT", -6, 0)
+  else
+    page.header:SetPoint("RIGHT", m, "RIGHT", -8, 0)
+  end
+end
+
 local function RefreshTree(categories)
   local t = page.tree
-  local hasTree = categories ~= nil
-  if t:IsShown() ~= hasTree then
-    t:SetShown(hasTree)
-    PlaceResults(hasTree and TREE_W or 0)
-  end
-  if not hasTree then return end
+  if not categories then return end
   t.data = View.TreeRows(categories, tree)
   t.offset = math.min(t.offset, math.max(0, #t.data - TREE_ROWS))
   for i, row in ipairs(t.rows) do
@@ -437,15 +567,19 @@ function View.Refresh()
   end
   local rows = search and View.ResultRows(search.results) or {}
   if search and search.base then rows = View.Named(rows, search.text) end
-  local entries = {}
+  local entries, picked = {}, nil
   for _, row in ipairs(rows) do
-    entries[#entries + 1] = {
-      id = row.key,
-      selected = row.key == selected,
-      cells = { ns.ColorName(row.key), row.cheapest, View.WallCell(row.key), tostring(row.listed) },
-    }
+    local cells
+    if selected then
+      cells = { ns.ColorName(row.key), row.cheapest, tostring(row.listed) }
+    else
+      cells = { ns.ColorName(row.key), row.cheapest, View.WallCell(row.key), tostring(row.listed) }
+    end
+    entries[#entries + 1] = { id = row.key, selected = row.key == selected, cells = cells }
+    if row.key == selected then picked = row end
   end
   local categories = View.Categories()
+  Arrange(selected ~= nil, categories ~= nil)
   local empty
   if search and search.waiting then
     empty = "Searching..."
@@ -459,7 +593,7 @@ function View.Refresh()
   page.header:SetTitle(HeaderText(rows))
   RefreshTree(categories)
   RefreshRecent()
-  RefreshDetail()
+  RefreshDetail(picked)
 end
 
 -------------------------------------------------------------------------------
@@ -544,21 +678,23 @@ local function BuildTree(w)
   page.tree = t
 end
 
--- The middle column: what the search found, under its title
+-- The middle column: what the search found, under its title, with Categories at the title's
+-- right while a result is picked. Arrange places and sizes it.
 local function BuildResults(w)
   local m = CreateFrame("Frame", nil, page)
-  m:SetWidth(RESULTS_W)
   w.Edge(m, "RIGHT")
   page.middle = m
-  PlaceResults(TREE_W)
   page.header = w.PanelTitle(m)
   page.header:SetPoint("TOPLEFT", 12, -9)
-  page.header:SetPoint("RIGHT", -8, 0)
+  page.categories = w.MakeButton(m, "Categories", 80)
+  page.categories:SetHeight(18)
+  page.categories:SetPoint("TOPRIGHT", -8, -3)
+  page.categories:SetScript("OnClick", function()
+    selected = nil
+    ns.RefreshUI()
+  end)
   page.results = w.CreateList(m, RESULT_ROWS)
   page.results:SetPoint("TOPLEFT", 0, -COLUMN_TITLE_H)
-  page.results:SetSize(RESULTS_W - w.SCROLLBAR_W - 1, w.ListHeight(RESULT_ROWS))
-  page.results:SetColumns(RESULT_COLUMNS)
-  page.results.empty:SetWidth(RESULTS_W - 20)
   page.results.onClick = function(entry) Select(entry.id) end
 end
 
@@ -574,14 +710,14 @@ local function BuildBuyLine(w, d)
   page.n:SetScript("OnTextChanged", function(self, userInput)
     if userInput then
       typedN = tonumber(self:GetText())
-      RefreshDetail()
+      RefreshPlan()
     end
   end)
   page.n:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   local atMost = w.ColorText(d, "GameFontHighlightSmall", C.muted)
   atMost:SetPoint("LEFT", page.n, "RIGHT", 8, 0)
   atMost:SetText("at most")
-  page.max = w.MakeEdit(d, 80)
+  page.max = w.MakeEdit(d, 110)   -- wide enough for "169g 88s 90c"
   page.max:SetJustifyH("RIGHT")
   page.max:SetPoint("LEFT", atMost, "RIGHT", 10, 0)
   -- an empty box goes back to the default; zero or text that isn't a price buys nothing
@@ -594,7 +730,7 @@ local function BuildBuyLine(w, d)
     else
       maxEach, maxEdited = copper and copper > 0 and copper or nil, true
     end
-    RefreshDetail()
+    RefreshPlan()
   end)
   page.max:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   local each = w.ColorText(d, "GameFontHighlightSmall", C.muted)
@@ -630,7 +766,88 @@ local function BuildButtons(w, d)
   shop:SetScript("OnLeave", w.HideTip)
 end
 
--- The right column: the picked item's title line, its listings, and the Buy block at the bottom
+-- The item's own title bar: its icon, its name and the sub line
+local function BuildItemBar(w, d)
+  local bar = w.TitleBar(d, "")
+  page.bar = bar
+  page.icon = bar:CreateTexture(nil, "ARTWORK")
+  page.icon:SetSize(22, 22)
+  page.icon:SetPoint("LEFT", PAD, 0)
+  bar.title:ClearAllPoints()
+  bar.title:SetPoint("LEFT", page.icon, "RIGHT", 8, 0)
+  page.titleEnd = CreateFrame("Frame", nil, bar)   -- where a long name ends
+  page.titleEnd:SetSize(1, 1)
+  page.titleEnd:SetPoint("RIGHT", -PAD, 0)
+end
+
+-- One line on the cheapest listing's price, with an edge in the verdict's colour
+local function BuildVerdict(w, d)
+  local verdict = CreateFrame("Frame", nil, d)
+  verdict:SetPoint("TOPLEFT", PAD, -VERDICT_TOP)
+  verdict:SetPoint("TOPRIGHT", -PAD, -VERDICT_TOP)
+  verdict:SetHeight(VERDICT_H)
+  w.Fill(verdict, C.bar)
+  verdict.edge = verdict:CreateTexture(nil, "BORDER")
+  verdict.edge:SetPoint("TOPLEFT")
+  verdict.edge:SetPoint("BOTTOMLEFT")
+  verdict.edge:SetWidth(3)
+  verdict.text = w.MakeText(verdict, "GameFontHighlight")
+  verdict.text:SetPoint("LEFT", 12, 0)
+  verdict.text:SetPoint("RIGHT", -8, 0)
+  verdict.text:SetWordWrap(false)
+  page.verdict = verdict
+end
+
+-- The four cards, left to right; page.cards holds each one's value by name. The range card
+-- has a bar from low to high under its value, with a gold mark where the cheapest sits.
+local CARDS = { { "cheapest", "Cheapest now" }, { "median", "30 d median" }, { "range", "30 d range" }, { "wall", "Wall" } }
+local function BuildCards(w, d)
+  page.cards = {}
+  local width = math.floor((DETAIL_W - 2 * PAD - (#CARDS - 1) * GAP) / #CARDS)
+  for i, def in ipairs(CARDS) do
+    local card = CreateFrame("Frame", nil, d)
+    card:SetPoint("TOPLEFT", PAD + (i - 1) * (width + GAP), -CARDS_TOP)
+    card:SetSize(width, CARD_H)
+    w.Fill(card, C.bar)
+    w.Border(card, C.line)
+    local label = w.ColorText(card, "GameFontHighlightSmall", C.dim)
+    label:SetPoint("TOPLEFT", CARD_PAD, -7)
+    label:SetText(def[2])
+    local value = w.MakeText(card, def[1] == "range" and "GameFontHighlightSmall" or "GameFontHighlight")
+    value:SetPoint("TOPLEFT", CARD_PAD, -22)
+    value:SetPoint("RIGHT", -CARD_PAD, 0)
+    value:SetWordWrap(false)
+    page.cards[def[1]] = value
+    if def[1] == "range" then
+      page.rangeBar = card:CreateTexture(nil, "ARTWORK")
+      page.rangeBar:SetPoint("TOPLEFT", CARD_PAD, -38)
+      page.rangeBar:SetSize(width - 2 * CARD_PAD, 4)
+      w.SetColor(page.rangeBar, C.border)
+      page.rangeMark = card:CreateTexture(nil, "OVERLAY")
+      page.rangeMark:SetSize(2, 10)
+      w.SetColor(page.rangeMark, C.accent)
+    end
+  end
+end
+
+-- The price chart with its 7 days / 30 days / All switch beside its title and its stats line
+local function BuildHistory(w, d)
+  local title = w.PanelTitle(d)
+  title:SetPoint("TOPLEFT", 12, -HISTORY_TOP)
+  title:SetTitle("Price history")
+  local function BesideTitle(switch) switch:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -HISTORY_TOP + 4) end
+  page.view = PV.CreateView(d, {
+    width = DETAIL_W - 20, chartHeight = CHART_H, ranges = true, placeRanges = BesideTitle, statsLine = true, monthStats = true,
+  })
+  page.view:SetPoint("TOPLEFT", 8, -VIEW_TOP)
+  -- it opens on the 30 days the verdict and the cards judge by
+  page.view.range = PV.RANGES[2]
+  page.view.ranges:Select(2)
+end
+
+-- The right column. With nothing picked, a line asking for a pick; with a result picked, its
+-- buy page: the item's title bar, the verdict, the cards, the chart, its listings, and the Buy
+-- block at the bottom
 local function BuildDetail(w)
   local r = CreateFrame("Frame", nil, page)
   r:SetPoint("TOPLEFT", page.middle, "TOPRIGHT")
@@ -643,20 +860,20 @@ local function BuildDetail(w)
   local d = CreateFrame("Frame", nil, r)
   d:SetAllPoints()
   page.detail = d
-  page.title = w.MakeText(d, "GameFontHighlightSmall")
-  page.title:SetPoint("TOPLEFT", 12, -9)
-  page.title:SetPoint("RIGHT", -8, 0)
-  page.title:SetWordWrap(false)
+  BuildItemBar(w, d)
+  BuildVerdict(w, d)
+  BuildCards(w, d)
+  BuildHistory(w, d)
   page.listings = w.CreateList(d, LISTING_ROWS)
-  page.listings:SetPoint("TOPLEFT", 0, -COLUMN_TITLE_H)
+  page.listings:SetPoint("TOPLEFT", 0, -LISTINGS_TOP)
   page.listings:SetPoint("RIGHT", -w.SCROLLBAR_W, 0)
   page.listings:SetHeight(w.ListHeight(LISTING_ROWS))
   page.listings:SetColumns(LISTING_COLUMNS)
-  page.listings.empty:SetWidth(RESULTS_W - 20)
+  page.listings.empty:SetWidth(DETAIL_W - 20)
   page.listings.onClick = function(entry)
     maxEach, maxEdited = entry.price, true
     page.max:ClearFocus()
-    RefreshDetail()
+    RefreshPlan()
   end
   page.hint = w.ColorText(d, "GameFontHighlightSmall", C.faint)
   page.hint:SetPoint("TOPLEFT", page.listings, "BOTTOMLEFT", 12, -4)
@@ -681,6 +898,7 @@ function View.Build(parent)
   BuildTree(w)
   BuildResults(w)
   BuildDetail(w)
+  Arrange(false, View.Categories() ~= nil)
 
   page:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
   page:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")

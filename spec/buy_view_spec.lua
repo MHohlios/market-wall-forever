@@ -140,6 +140,61 @@ describe("the Buy tab", function()
     end)
   end)
 
+  describe("the verdict on the cheapest listing", function()
+    local month = { median = 10000, low = 8000, high = 13000 }
+
+    local function Says(cheapest, m, days)
+      local verdict = V.Verdict(cheapest, m, days)
+      return verdict.kind, verdict.word .. " · " .. verdict.detail
+    end
+
+    it("calls more than 10% under the 30 d median a good price, near the bottom of its range", function()
+      assert.same({ "good", "Good price · 18% under its 30 d median, near the bottom of its 30 d range" }, { Says(8200, month, 14) })
+    end)
+
+    it("calls within 10% of the median normal, exactly 10% under included", function()
+      assert.same({ "normal", "Normal price · 2% under its 30 d median" }, { Says(9800, month, 14) })
+      assert.same({ "normal", "Normal price · 10% under its 30 d median, near the bottom of its 30 d range" }, { Says(9000, month, 14) })
+    end)
+
+    it("calls more than 10% over the median high, near the top of its range", function()
+      assert.same({ "high", "High · 24% over its 30 d median, near the top of its 30 d range" }, { Says(12400, month, 14) })
+    end)
+
+    it("says when there is too little history, by the low-data flag's threshold", function()
+      local reliable = ns.ReliableDays()
+      assert.same({ "history", "Not enough history · only 2 days recorded" }, { Says(8200, month, 2) })
+      assert.same({ "history", "Not enough history · only 1 day recorded" }, { Says(8200, month, 1) })
+      assert.same({ "history", "Not enough history · only 0 days recorded" }, { Says(8200, nil, 0) })
+      assert.equal("good", (Says(8200, month, reliable)))
+      assert.equal("history", (Says(8200, month, reliable - 1)))
+    end)
+  end)
+
+  describe("the picked result's cards", function()
+    it("show the same 30 d median and range as the chart's stats line", function()
+      local today = ns.Today()
+      ns.R().days[7] = {}
+      for i, wall in ipairs({ 100000, 90000, 120000, 110000, 105000, 95000 }) do ns.R().days[7][today - i] = { wall } end
+      ns.ladders[7] = { ladder = Ladder({ { 98000, 3 } }), total = 3, t = os.time(), kind = "commodity" }
+      _G.C_Timer = { After = function() end }
+      local page = V.Build(CreateFrame("Frame"))
+      for _, value in pairs(page.cards) do value.SetText = function(self, text) self.text = text end end
+      page.view.SetItem = function() end   -- the chart needs real frames to draw
+      ns.RefreshUI = function() page:Refresh() end
+      page.results.onClick({ id = 7 })
+
+      local stats = {}
+      for _, stat in ipairs(ns.PriceView.Stats(ns.PriceView.Facts(7, time(), nil, true), ns.PriceView.MONTH_STATS)) do
+        stats[stat.label] = stat.value
+      end
+      assert.equal("10g 25s", addon.Plain(stats.Median))
+      assert.equal(stats.Median, page.cards.median.text:sub(1, #stats.Median))
+      assert.equal(stats.Range, page.cards.range.text)
+      assert.equal("9g – 12g", addon.Plain(page.cards.range.text))
+    end)
+  end)
+
   describe("Add to Shopping", function()
     it("keeps what you have plus N, restocked", function()
       _G.C_Item = { GetItemCount = function() return 6 end }
@@ -323,6 +378,39 @@ describe("the Buy tab", function()
         Click(TreeRow("Weapons"))
         assert.equal(1, #sent)
         assert.equal("PICK A CATEGORY, OR SEARCH BY NAME.", addon.Plain(header))
+      end)
+
+      describe("with a result picked", function()
+        before_each(function()
+          Click(TreeRow("Trade Goods"))
+          fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+          page:Refresh()
+          assert.is_true(treeShown)
+          ns.ladders[14256] = { ladder = Ladder({ { 3800, 1240 } }), total = 1240, t = os.time(), kind = "commodity" }   -- fresh: no scan
+          page.results.onClick({ id = 14256 })
+        end)
+
+        it("folds the tree away and moves the Wall out of the results", function()
+          assert.is_false(treeShown)
+          assert.equal(3, #results[1].cells)   -- Item, Cheapest, Listed
+        end)
+
+        it("brings the tree back with Categories", function()
+          Click(page.categories)
+          assert.is_true(treeShown)
+          assert.equal(4, #results[1].cells)
+        end)
+
+        it("brings the tree back with a category pick", function()
+          Click(TreeRow("Weapons"))
+          assert.is_true(treeShown)
+        end)
+
+        it("brings the tree back with a new search", function()
+          page.box.GetText = function() return "runecloth" end
+          PressEnter()
+          assert.is_true(treeShown)
+        end)
       end)
 
       it("hides the tree and still searches by name without the game's category list", function()
