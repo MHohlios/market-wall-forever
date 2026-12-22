@@ -25,7 +25,7 @@ ns.FLAT = {
   hover = { 1, 1, 1, 0.045 },
   accent = { 1, 0.761, 0.302, 1 },       -- gold: selection, changed values, a switch that is on
   selected = { 1, 0.761, 0.302, 0.10 },
-  buy = { 0.373, 0.827, 0.373, 0.08 },   -- green: the listing levels Buy buys
+  buy = { 0.373, 0.827, 0.373, 0.08 },   -- green: the listing levels Buy buys, watchlist items to buy
   text = { 0.933, 0.933, 1, 1 },
   muted = { 0.620, 0.651, 0.722, 1 },    -- rail entries, options not chosen
   dim = { 0.533, 0.565, 0.627, 1 },      -- descriptions, sub lines, column titles
@@ -828,7 +828,7 @@ local function WatchData()
     local name = ns.Name(id)
     local days = ns.DaysOfData(id)
     data[#data + 1] = {
-      id = id, status = status, name = name, tint = status == "buy" and C.selected or nil, dim = stale,
+      id = id, status = status, name = name, tint = status == "buy" and C.buy or nil, dim = stale,
       cells = { ns.ColorName(id), cur.w, cur.m, range, entry.buy, entry.sell, under, statusText },
       sort = { name, cur.w, cur.m, stats.n > 0 and stats.p25 or nil, entry.buy, entry.sell, cur.under, -STATUS_ORDER[status] },
       suffixes = { ns.DataSuffix(days) }, itemTip = ns.LowDataTip(days),
