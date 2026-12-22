@@ -30,8 +30,9 @@ local VERDICTS = {
 
 -- The page fills the window's page area, 830 x 555: the title bar, then the category tree,
 -- the results and the picked item's column side by side. With a result picked, the narrower
--- results and the item's buy page.
-local TREE_W, RESULTS_W, PICKED_RESULTS_W = 170, 330, 300
+-- results and the item's buy page. Unpicked, the results take the width the page has to spare,
+-- so a suffix's name shows whole.
+local TREE_W, RESULTS_W, PICKED_RESULTS_W = 170, 480, 300
 local DETAIL_W = ns.Window.PAGE_W - PICKED_RESULTS_W
 local TREE_TOP, TREE_ROW_H, TREE_ROWS, TREE_TEXT_X, TREE_INDENT = 6, 18, 28, 18, 14
 local RECENT_GAP = 8
@@ -47,7 +48,7 @@ local VIEW_TOP, CHART_H, VIEW_H = HISTORY_TOP + 16, 90, 116   -- the view: the c
 local LISTINGS_TOP = VIEW_TOP + VIEW_H + 4
 
 local RESULT_COLUMNS = {
-  { "Item", 128, nil, "Every item listed in the picked category whose name matches. Click a row for its live listings." },
+  { "Item", 278, nil, "Every item listed in the picked category whose name matches. Click a row for its live listings." },
   { "Cheapest", 68, "RIGHT", "The cheapest listing right now.", money = true },
   { "Wall", 62, "RIGHT", "MarketWall's wall: the lowest price level with real supply behind it. No wall: MarketWall has only older history for the item. A dash: MarketWall has never recorded it.", money = true },
   { "Listed", 55, "RIGHT", "Units listed right now." },
@@ -111,6 +112,18 @@ function View.Named(rows, text)
     if string.find(string.lower(ns.Name(row.key)), want, 1, true) then named[#named + 1] = row end
   end
   return named
+end
+
+-- A result's name cell, and the part of its name to keep when the cell is too narrow: the
+-- suffix of a suffix key's name, "of the Monkey". "Lunar Wand of the Monkey" shortens to
+-- "Lunar W… of the Monkey", so the suffixes stay told apart. Both carry the name's colour.
+function View.NameCell(key)
+  local name, base = ns.Name(key), type(key) == "string" and ns.Name(ns.BaseID(key))
+  local colored = ns.ColorName(key)
+  if not base or #name <= #base or name:sub(1, #base) ~= base then return colored end
+  local color = colored:match("^(|c%x%x%x%x%x%x%x%x)")
+  local open, close = color or "", color and "|r" or ""
+  return open .. base .. close, open .. name:sub(#base + 1) .. close
 end
 
 -- The Wall cell: the wall in copper, "no wall" for an item with only older, weekly history, or
@@ -580,13 +593,14 @@ function View.Refresh()
   if search and search.base then rows = View.Named(rows, search.text) end
   local entries, picked = {}, nil
   for _, row in ipairs(rows) do
+    local name, kept = View.NameCell(row.key)
     local cells
     if selected then
-      cells = { ns.ColorName(row.key), row.cheapest, tostring(row.listed) }
+      cells = { name, row.cheapest, tostring(row.listed) }
     else
-      cells = { ns.ColorName(row.key), row.cheapest, View.WallCell(row.key), tostring(row.listed) }
+      cells = { name, row.cheapest, View.WallCell(row.key), tostring(row.listed) }
     end
-    entries[#entries + 1] = { id = row.key, selected = row.key == selected, cells = cells }
+    entries[#entries + 1] = { id = row.key, selected = row.key == selected, cells = cells, suffixes = { kept } }
     if row.key == selected then picked = row end
   end
   local categories = View.Categories()

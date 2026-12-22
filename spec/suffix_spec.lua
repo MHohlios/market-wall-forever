@@ -364,4 +364,62 @@ describe("a random-suffix item's name", function()
     assert.equal("Ironhide Belt of Healing", ns.Name(HEALING))
     assert.equal("Ironhide Belt of Healing", ns.R().names[HEALING])
   end)
+
+  describe("tooltip", function()
+    local tooltip
+
+    before_each(function()
+      tooltip = {
+        SetItemByID = function(_, id) tooltip.shown = { "id", id } end,
+        SetItemKey = function(_, id, level, suffix) tooltip.shown = { "key", id, level, suffix } end,
+        SetHyperlink = function(_, link) tooltip.shown = { "link", link } end,
+      }
+    end)
+
+    it("is the auction house's item key for a suffix, with the suffix's stats", function()
+      ns.SetTooltipItem(tooltip, HEALING)
+      assert.same({ "key", BELT, nil, 14315 }, tooltip.shown)
+    end)
+
+    it("is the item string for a suffix while the auction house is closed", function()
+      ns.ahOpen = false
+      ns.SetTooltipItem(tooltip, HEALING)
+      assert.same({ "link", ns.ItemArg(HEALING) }, tooltip.shown)
+    end)
+
+    it("is the item ID for an item without a suffix", function()
+      ns.SetTooltipItem(tooltip, 2589)
+      assert.same({ "id", 2589 }, tooltip.shown)
+    end)
+  end)
+
+  describe("in a Buy result row", function()
+    -- a cell 150 wide, every character 6 wide, colour codes taking no room
+    local function Fit(key)
+      local cell = {}
+      function cell.SetText(_, text) cell.text = text end
+      function cell.GetWidth() return 150 end
+      function cell.GetStringWidth() return 6 * #addon.Plain(cell.text):gsub("…", ".") end
+      ns.widgets.FitText(cell, ns.BuyView.NameCell(key))
+      return addon.Plain(cell.text)
+    end
+
+    it("is one cell for an item without a suffix", function()
+      assert.same({ "Linen Cloth" }, { ns.BuyView.NameCell(2589) })
+    end)
+
+    it("is one cell for a suffix the auction house hasn't named yet", function()
+      keyNames = {}
+      assert.same({ "Ironhide Belt" }, { ns.BuyView.NameCell(HEALING) })
+    end)
+
+    it("splits a suffix's name into the base and the suffix to keep", function()
+      assert.same({ "Ironhide Belt", " of Healing" }, { ns.BuyView.NameCell(HEALING) })
+    end)
+
+    it("shortens the base, never the suffix, to fit the cell", function()
+      keyNames[14310] = "Ironhide Belt of the Monkey"
+      assert.equal("Ironhide B… of the Monkey", Fit(SPIRIT))
+    end)
+  end)
 end)
