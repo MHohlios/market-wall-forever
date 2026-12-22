@@ -683,7 +683,11 @@ local function CreateList(parent, rows)
   -- grey = true?}, ... }   sortCol/sortDesc mark the active sort. A money column's cells hold
   -- copper, shown in the compact form, or nil for a dash, or text to show as it is. The answer
   -- column, one per table, is green and a size larger; grey columns hold supporting numbers.
+  -- Laid out again only when the columns or the sort change, not on every redraw.
+  local laidOut = {}
   function list:SetColumns(columns, sortCol, sortDesc)
+    if laidOut[1] == columns and laidOut[2] == sortCol and laidOut[3] == sortDesc then return end
+    laidOut = { columns, sortCol, sortDesc }
     self.columns = columns
     local x = 8
     for c = 1, math.max(#columns, #self.headers) do
@@ -1657,7 +1661,7 @@ local function AddFromBox()
 end
 
 -- Shows a page, opening the window first while the auction house is open; its OnShow comes back here
-function ui.Show(view)
+local function ShowPage(view)
   ui.view = view
   if not ui.frame then return end
   if ns.ahOpen and not ui.frame:IsShown() then
@@ -1680,6 +1684,25 @@ function ui.Show(view)
   ns.Window.Select(view)
   ui.list.offset = 0
   ns.RefreshUI()
+end
+
+-- /mw timing (MarketWallDB.timing): each page switch prints its time in chat, and so does any
+-- other redraw slower than this, to tell in the game which pages cost frames
+local SLOW_REDRAW_MS = 10
+local switching = false   -- a switch prints its own time, redraws and the window's OnShow included
+
+local function TimingLine(action, view, ms)
+  return string.format("Timing: %s page %s in %.1f ms", view, action, ms)
+end
+
+function ui.Show(view)
+  if not MarketWallDB.timing or switching then return ShowPage(view) end
+  local start = debugprofilestop()
+  switching = true
+  local ok, err = pcall(ShowPage, view)
+  switching = false   -- even after an error, or timing would go silent
+  if not ok then error(err, 0) end
+  if ui.frame and ui.frame:IsShown() then ns.Print(TimingLine("shown", view, debugprofilestop() - start)) end
 end
 
 -- An empty list's message: a white headline, then grey detail under it
@@ -1779,9 +1802,7 @@ local function RefreshWatch()
     #data > 0 and "Click a row for its chart and listings." or "", nil, ui.SubLine("watch", toBuy, #data))
 end
 
-function ns.RefreshUI()
-  ns.RefreshSearch()   -- the search window stands apart from the auction house
-  if not ui.frame or not ui.frame:IsShown() then return end
+local function Redraw()
   ui.statusNote = nil
   local view = ui.view
   if view == "item" then
@@ -1818,6 +1839,16 @@ function ns.RefreshUI()
   if ui.bars[view] then RefreshTune(ui.bars[view]) end
   ns.Window.RefreshBadges()
   ns.UpdateStatus()
+end
+
+function ns.RefreshUI()
+  ns.RefreshSearch()   -- the search window stands apart from the auction house
+  if not ui.frame or not ui.frame:IsShown() then return end
+  if not MarketWallDB.timing or switching then return Redraw() end
+  local start = debugprofilestop()
+  Redraw()
+  local ms = debugprofilestop() - start
+  if ms > SLOW_REDRAW_MS then ns.Print(TimingLine("redrawn", ui.view, ms)) end
 end
 
 -- The idle status line: "Full scan just now · Watchlist scan never · 105 snipes", grey with

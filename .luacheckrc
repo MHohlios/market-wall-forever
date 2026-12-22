@@ -27,7 +27,7 @@ read_globals = {
   "Settings",               -- Esc > Options > AddOns registers the Settings page
   "AuctionCategories",      -- the game's auction house categories, for the Buy page's tree
   -- Functions
-  "CreateFrame", "GetBindingKey", "GetBuildInfo", "GetItemInfo", "GetMoney", "GetNormalizedRealmName", "GetRealmName",
+  "CreateFrame", "debugprofilestop", "GetBindingKey", "GetBuildInfo", "GetItemInfo", "GetMoney", "GetNormalizedRealmName", "GetRealmName",
   "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo", "GetSpellInfo",
   "GetCursorPosition", "GetItemCount", "GetTime", "IsShiftKeyDown", "PlaySound", "UnitGUID", "UnitName", "UnitFactionGroup", "UnitCreatureFamily", "CanLootUnit", "IsFishingLoot",
   "GetNumLootItems", "GetLootSlotInfo", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo",

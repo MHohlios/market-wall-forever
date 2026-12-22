@@ -385,8 +385,7 @@ local function RefreshSelected(item)
   RefreshAuctions(id)
 end
 
-function ns.RefreshSell()
-  if not page then return end
+local function Redraw()
   local valuesOf, current = Outlet.Game(), nil
   local items = BagItems()
   for _, item in ipairs(items) do
@@ -399,6 +398,11 @@ function ns.RefreshSell()
   page.refresh:SetEnabled(ns.CanTrade() and current ~= nil)
   if not current then selectedID = nil end
   RefreshSelected(current)
+end
+
+function ns.RefreshSell()
+  if not page then return end
+  Outlet.LearnDepositRates(Redraw)
 end
 
 -- Open the Sell page with an item from the bags selected

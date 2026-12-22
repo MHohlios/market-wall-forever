@@ -124,7 +124,9 @@ describe("MarketWall's auction house window", function()
     before_each(function()
       have = {}
       _G.GetItemCount = function(id) return have[id] or 0 end
-      ns.ui.SnipeData = function() return { {}, {}, {} } end
+      -- three snipes that pass the thresholds, and one too small to
+      local snipe = { total = 100, profit = 10 ^ 6, discount = 1 }
+      ns.snipes = { snipe, snipe, snipe, { total = 100, profit = 0, discount = 1 } }
     end)
 
     after_each(function() _G.GetItemCount = nil end)
@@ -144,7 +146,7 @@ describe("MarketWall's auction house window", function()
       local rail = Window().rail
       assert.same({ true, true }, { rail.snipes.badge.shown, rail.shopping.badge.shown })
 
-      ns.ui.SnipeData = function() return {} end
+      ns.snipes = {}
       have[1] = 5
       ns.RefreshUI()
       assert.same({ false, false }, { rail.snipes.badge.shown, rail.shopping.badge.shown })
@@ -438,6 +440,68 @@ describe("MarketWall's auction house window", function()
       ns.ui.addBox.scripts.OnEnterPressed(ns.ui.addBox)
       assert.same({ "watch", "no such item" }, { ns.ui.view, ns.ui.addBox.text })
       assert.truthy(printed)
+    end)
+  end)
+
+  describe("/mw timing", function()
+    local lines, step
+
+    before_each(function()
+      lines, step = {}, 0
+      local clock = 0
+      _G.debugprofilestop = function()
+        clock = clock + step
+        return clock
+      end
+      OpenAuctionHouse()
+      ns.Print = function(text) lines[#lines + 1] = text end
+    end)
+
+    after_each(function() _G.debugprofilestop = nil end)
+
+    it("is off until toggled, and toggles back off", function()
+      assert.is_nil(MarketWallDB.timing)
+      SlashCmdList.MARKETWALL("timing")
+      assert.is_true(MarketWallDB.timing)
+      SlashCmdList.MARKETWALL("timing")
+      assert.is_nil(MarketWallDB.timing)
+    end)
+
+    it("prints nothing while off", function()
+      step = 50
+      ns.ui.Show("snipes")
+      ns.RefreshUI()
+      assert.same({}, lines)
+    end)
+
+    it("prints one line for each page switch while on", function()
+      MarketWallDB.timing = true
+      step = 2.5
+      ns.ui.Show("snipes")
+      assert.same({ "Timing: snipes page shown in 2.5 ms" }, lines)
+    end)
+
+    it("keeps printing after a switch that failed", function()
+      MarketWallDB.timing = true
+      step = 2.5
+      local select = ns.Window.Select
+      ns.Window.Select = function() error("broken page") end
+      assert.has_error(function() ns.ui.Show("snipes") end, "broken page")
+      ns.Window.Select = select
+      ns.ui.Show("dips")
+      assert.same({ "Timing: dips page shown in 2.5 ms" }, lines)
+    end)
+
+    it("prints a redraw outside a switch only when it takes over 10 ms", function()
+      MarketWallDB.timing = true
+      ns.ui.Show("dips")
+      lines = {}
+      step = 10
+      ns.RefreshUI()
+      assert.same({}, lines)
+      step = 12.34
+      ns.RefreshUI()
+      assert.same({ "Timing: dips page redrawn in 12.3 ms" }, lines)
     end)
   end)
 end)

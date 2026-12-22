@@ -49,6 +49,21 @@ describe("a list", function()
 
   after_each(function() _G.GameTooltip = nil end)
 
+  describe("columns", function()
+    it("are laid out again when they or the sort change, and not on a redraw", function()
+      local label = list.headers[1].label
+      list:SetColumns(MONEY, 1, true)
+      assert.equal("Item v", label.text)
+      label.text = "untouched"
+      list:SetColumns(MONEY, 1, true)   -- the same columns and sort, as every redraw passes
+      assert.equal("untouched", label.text)
+      list:SetColumns(MONEY, 1, false)
+      assert.equal("Item ^", label.text)
+      list:SetColumns({ { "Name", 200 } }, 1, false)
+      assert.equal("Name ^", label.text)
+    end)
+  end)
+
   describe("money cells", function()
     it("show at most two coins", function()
       list:SetData({ { id = 1, cells = { "Linen", 50473 } } })

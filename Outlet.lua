@@ -106,15 +106,39 @@ function Outlet.DepositRate(duration)
   return MarketWallDB.depositRate[duration] or Outlet.DEFAULT_DEPOSIT_RATES[duration]
 end
 
+local function Reprice()
+  ns.Mobs.Invalidate()
+  ns.DisenchantDepositsChanged()
+end
+
+local batching = false
+
 -- Keeps the rate of a real deposit for vendorValue copper of items, the latest one winning. A
--- new rate reprices mob values and disenchant deals, which are kept.
+-- new rate reprices mob values and disenchant deals, which are kept; in a batch, at its end.
 function Outlet.LearnDepositRate(duration, deposit, vendorValue)
   if vendorValue <= 0 then return end
   local rate = deposit / vendorValue
   if MarketWallDB.depositRate[duration] == rate then return end
   MarketWallDB.depositRate[duration] = rate
-  ns.Mobs.Invalidate()
-  ns.DisenchantDepositsChanged()
+  if not batching then Reprice() end
+end
+
+-- Runs fn, which may learn a rate from every bag item, and reprices once after it, only when a
+-- rate ended up changed. Rounded deposits give each item a slightly different rate, so a whole
+-- bag would otherwise reprice once per item, and again on every redraw.
+function Outlet.LearnDepositRates(fn)
+  local before = {}
+  for duration in ipairs(Outlet.DEFAULT_DEPOSIT_RATES) do before[duration] = MarketWallDB.depositRate[duration] end
+  batching = true
+  local ok, err = pcall(fn)
+  batching = false   -- even after an error, or no rate would reprice again
+  for duration in ipairs(Outlet.DEFAULT_DEPOSIT_RATES) do
+    if MarketWallDB.depositRate[duration] ~= before[duration] then
+      Reprice()   -- rates learnt before an error count too
+      break
+    end
+  end
+  if not ok then error(err, 0) end
 end
 
 -- The deposit for one unit of an item away from the auction house: 0 without a vendor price

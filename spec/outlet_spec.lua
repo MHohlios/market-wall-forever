@@ -175,6 +175,53 @@ describe("Outlet", function()
       assert.equal(1, invalidated)
     end)
 
+    describe("learnt in a batch, as a whole bag's are", function()
+      local invalidated, stale
+
+      before_each(function()
+        invalidated, stale = 0, 0
+        ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
+        ns.DisenchantDepositsChanged = function() stale = stale + 1 end
+      end)
+
+      it("reprices once, at its end, when a rate changed", function()
+        O.LearnDepositRates(function()
+          O.LearnDepositRate(2, 50, 1000)
+          O.LearnDepositRate(2, 51, 1000)
+          assert.same({ 0, 0 }, { invalidated, stale })
+        end)
+        assert.same({ 1, 1 }, { invalidated, stale })
+        assert.equal(51, ns.EstimateDeposit(1, 2))   -- the latest one still wins
+      end)
+
+      it("does not reprice when every rate ends where it started", function()
+        O.LearnDepositRate(2, 50, 1000)
+        invalidated, stale = 0, 0
+        O.LearnDepositRates(function()
+          O.LearnDepositRate(2, 51, 1000)
+          O.LearnDepositRate(2, 50, 1000)
+        end)
+        assert.same({ 0, 0 }, { invalidated, stale })
+      end)
+
+      it("reprices at once again after a batch that failed", function()
+        assert.has_error(function() O.LearnDepositRates(function() error("broken redraw") end) end)
+        assert.equal(0, invalidated)
+        O.LearnDepositRate(2, 50, 1000)
+        assert.equal(1, invalidated)
+      end)
+
+      it("still reprices for a rate learnt before the batch failed", function()
+        assert.has_error(function()
+          O.LearnDepositRates(function()
+            O.LearnDepositRate(2, 50, 1000)
+            error("broken redraw")
+          end)
+        end, "broken redraw")
+        assert.same({ 1, 1 }, { invalidated, stale })
+      end)
+    end)
+
     it("is nothing for an item without a vendor price", function()
       vendor = 0
       assert.equal(0, ns.EstimateDeposit(1, 2))
