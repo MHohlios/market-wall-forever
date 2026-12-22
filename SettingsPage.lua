@@ -1,22 +1,6 @@
 -- MarketWall: the Settings page, in MarketWall's window and in Esc > Options > AddOns, from one builder
 local _, ns = ...
-
--- The flat dark palette, for the Settings page and the MarketWall window
-ns.FLAT = {
-  page = { 0.047, 0.051, 0.063, 1 },     -- the pane, and the inside of boxes
-  rail = { 0.082, 0.090, 0.110, 1 },
-  line = { 0.149, 0.165, 0.200, 1 },     -- dividers, the footer button
-  border = { 0.220, 0.235, 0.290, 1 },   -- 1 px borders, a switch that is off
-  rowLine = { 1, 1, 1, 0.06 },
-  hover = { 1, 1, 1, 0.045 },
-  accent = { 1, 0.761, 0.302, 1 },       -- gold: selection, changed values, a switch that is on
-  selected = { 1, 0.761, 0.302, 0.10 },
-  text = { 0.933, 0.933, 1, 1 },
-  muted = { 0.620, 0.651, 0.722, 1 },    -- rail entries, options not chosen
-  dim = { 0.533, 0.565, 0.627, 1 },      -- descriptions
-  faint = { 0.400, 0.400, 0.467, 1 },    -- "Default", hints
-}
-local C = ns.FLAT
+local C, w = ns.FLAT, ns.widgets
 
 local P = {}
 ns.SettingsPage = P
@@ -87,44 +71,7 @@ end
 -- Flat pieces
 -------------------------------------------------------------------------------
 local RESET_ICON = "|TInterface\\Buttons\\UI-RefreshButton:12:12|t "
-
-local function SetColor(region, color)
-  if region.SetColorTexture then
-    region:SetColorTexture(color[1], color[2], color[3], color[4])
-  else
-    region:SetTextColor(color[1], color[2], color[3], color[4])
-  end
-end
-
-local function Fill(frame, color, layer)
-  local texture = frame:CreateTexture(nil, layer or "BACKGROUND")
-  texture:SetAllPoints()
-  SetColor(texture, color)
-  return texture
-end
-
--- A 1 px border just inside frame; frame:SetBorderColor recolours it
-local function Border(frame, color)
-  local edges = {}
-  for i, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-    local edge = frame:CreateTexture(nil, "BORDER")
-    edge:SetPoint(side[1])
-    edge:SetPoint(side[2])
-    if i <= 2 then edge:SetHeight(1) else edge:SetWidth(1) end
-    SetColor(edge, color)
-    edges[i] = edge
-  end
-  function frame.SetBorderColor(_, to)
-    for _, edge in ipairs(edges) do SetColor(edge, to) end
-  end
-end
-
-local function Text(parent, font, color, justify)
-  local text = ns.widgets.MakeText(parent, font, justify)
-  SetColor(text, color)
-  return text
-end
-P.SetColor, P.Fill, P.Border, P.Text = SetColor, Fill, Border, Text   -- for the window around the pages (Window.lua)
+local SetColor, Fill, Border, Text = w.SetColor, w.Fill, w.Border, w.ColorText
 
 -------------------------------------------------------------------------------
 -- Controls: each saves, then Changed() redraws every Settings page and MarketWall's window
@@ -138,72 +85,28 @@ local function Changed()
   ns.RefreshUI()
 end
 
-local SWITCH_W, SWITCH_H, KNOB = 30, 16, 12
 local function OnOffSwitch(row, def)
-  local switch = CreateFrame("Button", nil, row)
-  switch:SetSize(SWITCH_W, SWITCH_H)
-  switch.track = Fill(switch, C.border)
-  switch.knob = switch:CreateTexture(nil, "ARTWORK")
-  switch.knob:SetSize(KNOB, KNOB)
-  switch:SetScript("OnClick", function()
+  local switch = w.MakeToggle(row, function()
     ns.ui.SaveSetting(def.key, not ns.Cfg(def.key))
     Changed()
   end)
-  function switch.ShowValue(_, on)
-    SetColor(switch.track, on and C.accent or C.border)
-    SetColor(switch.knob, on and C.rail or C.muted)
-    switch.knob:ClearAllPoints()
-    switch.knob:SetPoint(on and "RIGHT" or "LEFT", on and -2 or 2, 0)
-  end
-  return switch, SWITCH_W
+  switch.ShowValue = switch.SetChecked
+  return switch, switch:GetWidth()
 end
 
--- Auto / On / Off side by side in one border, the chosen one filled gold
-local SEGMENT_H, SEGMENT_PAD = 18, 9
+-- Auto / On / Off as the kit's segmented control
 local function Segments(row, def)
-  local segments = CreateFrame("Frame", nil, row)
-  Border(segments, C.border)
-  segments.buttons = {}
-  local x = 1
-  for i, mode in ipairs(def.modes) do
-    local button = CreateFrame("Button", nil, segments)
-    button.key = mode.key
-    button.fill = Fill(button, C.accent)
-    button.text = Text(button, "GameFontHighlightSmall", C.muted, "CENTER")
-    button.text:SetPoint("CENTER")
-    button.text:SetText(mode.label)
-    local width = button.text:GetStringWidth() + 2 * SEGMENT_PAD
-    button:SetSize(width, SEGMENT_H - 2)
-    button:SetPoint("LEFT", x, 0)
-    x = x + width
-    button:SetScript("OnClick", function()
-      if ns.Cfg(def.key) == mode.key then return end
-      ns.ui.SaveSetting(def.key, mode.key)
-      Changed()
-    end)
-    segments.buttons[i] = button
-  end
-  local width = x + 1
-  segments:SetSize(width, SEGMENT_H)
-  function segments.ShowValue(_, key)
-    for _, button in ipairs(segments.buttons) do
-      local on = button.key == key
-      button.fill:SetShown(on)
-      SetColor(button.text, on and C.rail or C.muted)
-    end
-  end
-  return segments, width
+  local segments = w.MakeSwitch(row, def.modes, function(key)
+    ns.ui.SaveSetting(def.key, key)
+    Changed()
+  end)
+  segments.ShowValue = segments.Select
+  return segments, segments:GetWidth()
 end
 
--- The window's value box, ui.SettingEdit, with its template art swapped for a flat box
+-- The window's value box, ui.SettingEdit, its value at the right
 local function ValueBox(row, def)
   local edit = ns.ui.SettingEdit(row, def, Changed)
-  for _, region in ipairs({ edit:GetRegions() }) do
-    if region:IsObjectType("Texture") then region:Hide() end
-  end
-  Fill(edit, C.page)
-  Border(edit, C.border)
-  edit:SetTextInsets(6, 6, 0, 0)
   edit:SetJustifyH("RIGHT")
   function edit.ShowValue(self)
     if not self:HasFocus() then self:SetText(ns.ui.FormatSetting(def)) end
@@ -221,7 +124,7 @@ end
 -------------------------------------------------------------------------------
 -- Rows: label, description under it, the control, then the reset link at the right
 -------------------------------------------------------------------------------
-local RESET_W, CONTROL_GAP, DESC_GAP, ROW_PAD = 64, 8, 16, 8
+local RESET_W, RESET_H, CONTROL_GAP, DESC_GAP, ROW_PAD = 64, 18, 8, 16, 8
 
 -- A value box keeps its focus through a button click and saves its text when it loses it, so
 -- it lets go before a reset, or it would save the old value back over the default
@@ -231,7 +134,7 @@ end
 
 local function ResetLink(row, def)
   local link = CreateFrame("Button", nil, row)
-  link:SetSize(RESET_W, SEGMENT_H)
+  link:SetSize(RESET_W, RESET_H)
   link.text = Text(link, "GameFontHighlightSmall", C.faint, "RIGHT")
   link.text:SetPoint("RIGHT")
   link:SetScript("OnClick", function()
@@ -346,7 +249,7 @@ local function SearchBox(page, rail)
     page.query = strtrim(self:GetText() or "")
     page:Layout()
   end)
-  ns.widgets.SetPlaceholder(box, "Search settings")   -- hooks OnTextChanged, so it comes after the script is set
+  w.SetPlaceholder(box, "Search settings")   -- hooks OnTextChanged, so it comes after the script is set
   return box
 end
 
@@ -387,18 +290,6 @@ local function BuildScrollBar(page)
   return bar
 end
 
-local function FlatButton(parent, text)
-  local button = CreateFrame("Button", nil, parent)
-  Fill(button, C.line)
-  Border(button, C.border)
-  Fill(button, C.hover, "HIGHLIGHT")
-  button.text = Text(button, "GameFontHighlightSmall", C.text, "CENTER")
-  button.text:SetPoint("CENTER")
-  button.text:SetText(text)
-  button:SetSize(button.text:GetStringWidth() + 24, 22)
-  return button
-end
-
 local function BuildPane(page)
   local pane = CreateFrame("Frame", nil, page)
   pane:SetPoint("TOPLEFT", RAIL_W + PANE_PAD_X, -PANE_PAD_Y)
@@ -431,7 +322,7 @@ local function BuildPane(page)
   page.hint = Text(page, "GameFontHighlightSmall", C.faint)
   page.hint:SetPoint("BOTTOMLEFT", RAIL_W + PANE_PAD_X, 14)
   page.hint:SetText("A gold dot marks a group with changed settings.")
-  page.resetGroup = FlatButton(page, "Reset this group")
+  page.resetGroup = w.MakeButton(page, "Reset this group", 116)
   page.resetGroup:SetPoint("BOTTOMRIGHT", -PANE_PAD_X, 8)
   page.resetGroup:SetScript("OnClick", function()
     for _, row in pairs(page.rows) do DropFocus(row) end

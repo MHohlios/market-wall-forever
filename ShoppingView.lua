@@ -5,19 +5,18 @@ local S = ns.Shopping
 local View = {}
 ns.ShoppingView = View
 
-local ROWS = 12
--- From the page's top, which sits under the status line. Scan list starts 2 px under the
--- Full scan button, which ends 49 px down the page.
-local TITLE_Y, SCAN_TOP, LIST_TOP = -56, -51, -74
+-- The page fills the window's page area, 830 x 555: the title bar, the list at full height
+-- and width, then the Add row
+local ROWS, ADD_ROW_H = 22, 34
 local LABEL, GAIN, WARN, GREY = ns.COLOR.LABEL, ns.COLOR.GAIN, ns.COLOR.WARN, ns.COLOR.GREY
 local DASH = GREY .. "—|r"
-local NEXT_TINT = { 1, 0.82, 0, 0.12 }
+local C = ns.FLAT
 
 local COLUMNS = {
-  { "Item", 165 },
+  { "Item", 228 },
   { "Keep", 55, "RIGHT" },
   { "Restock", 55, "CENTER" },
-  { "Have", 50, "RIGHT" },
+  { "Have", 50, "RIGHT", "What you have, in your bags and your bank." },
   { "To buy", 55, "RIGHT" },
   { "Cheapest each", 95, "RIGHT", money = true },
   { "Max each", 80, "RIGHT" },
@@ -57,7 +56,7 @@ local function Entry(plan)
   end
   local notListed = plan.status == "notlisted"
   return {
-    id = plan.key, plan = plan, tint = plan.next and NEXT_TINT or nil,
+    id = plan.key, plan = plan, selected = plan.next,
     cells = {
       ns.ColorName(plan.key),
       "",   -- Keep, Restock and Max each are controls over the row
@@ -108,25 +107,22 @@ local function Count(n)
   return n .. " item" .. (n == 1 and "" or "s")
 end
 
--- What Buy next has left: the items priced within max and their cost, then the items short
--- whose listings were never searched
-local function Footer(plans)
+-- The title bar's sub line: how many items are short and what restocking them costs at the
+-- cheapest prices within max, the items short whose listings were never searched, and how old
+-- the prices are
+local function SubText(plans)
   if #plans == 0 then return "" end
-  local items, cost = S.Total(plans)
-  local unscanned = 0
+  local short, unscanned = 0, 0
   for _, plan in ipairs(plans) do
+    if plan.toBuy > 0 then short = short + 1 end
     if plan.status == "unscanned" then unscanned = unscanned + 1 end
   end
-  local parts = {}
-  if items > 0 then
-    parts[1] = string.format("To buy: %s%s, about %s|r %sat the cheapest prices within your max|r",
-      ns.COLOR.VALUE, Count(items), ns.Money(cost), GREY)
-  end
-  if unscanned > 0 then
-    parts[#parts + 1] = WARN .. Count(unscanned) .. " not scanned yet|r"
-  end
-  if #parts == 0 then return GREY .. "Nothing to buy within your max.|r" end
-  return table.concat(parts, GREY .. " · |r")
+  local _, cost = S.Total(plans)
+  local parts = { short .. " short" }
+  if cost > 0 then parts[#parts + 1] = ns.Money(cost) .. " to restock" end
+  if unscanned > 0 then parts[#parts + 1] = WARN .. Count(unscanned) .. " not scanned yet|r" end
+  parts[#parts + 1] = PricesAge(plans)
+  return table.concat(parts, " · ")
 end
 
 local function KeepText(keep)
@@ -207,13 +203,11 @@ local function CellEdit(row, column, onSave)
 end
 
 local function RestockBox(row)
-  local box = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-  box:SetSize(20, 20)
-  box:SetPoint("CENTER", row, "LEFT", ColumnX(RESTOCK_COL) + (COLUMNS[RESTOCK_COL][2] - 8) / 2, 0)
-  box:SetScript("OnClick", function(self)
-    S.SetRestock(self.key, self:GetChecked() and true or false)
+  local box = ns.widgets.MakeToggle(row, function(self, on)
+    S.SetRestock(self.key, on)
     ns.RefreshUI()
   end)
+  box:SetPoint("CENTER", row, "LEFT", ColumnX(RESTOCK_COL) + (COLUMNS[RESTOCK_COL][2] - 8) / 2, 0)
   return box
 end
 
@@ -249,8 +243,7 @@ function View.Refresh()
   end
   page.list:SetData(entries, ns.widgets.EmptyText("Your shopping and keep list is empty.",
     "Add the items you keep on you, set how many to keep, and buy the shortfall here."))
-  page.note:SetText(GREY .. "·  Have counts your bags and bank  ·  " .. PricesAge(plans) .. "|r")
-  page.footer:SetText(Footer(plans))
+  page.sub:SetText(SubText(plans))
   local nextPlan = S.Next(plans)
   page.buy:SetText(BuyNextText(nextPlan))
   page.buy:SetEnabled(nextPlan ~= nil)
@@ -259,26 +252,33 @@ end
 function View.Build(parent)
   local w = ns.widgets
   page = CreateFrame("Frame", nil, parent)
-  page:SetPoint("TOPLEFT", 0, -w.CONTENT_DROP)
+  page:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
   page:SetPoint("BOTTOMRIGHT")
   page.Refresh = View.Refresh
 
-  local title = w.MakeText(page, "GameFontNormal")
-  title:SetPoint("TOPLEFT", 8, TITLE_Y)
-  title:SetText("Shopping and keep list")
-  page.note = w.MakeText(page, "GameFontHighlightSmall")
-  page.note:SetPoint("LEFT", title, "RIGHT", 8, 0)
-  local scan = w.MakeButton(page, "Scan list", 90)
-  scan:SetPoint("TOPRIGHT", -8, SCAN_TOP)
+  -- the title bar: what is short and its cost, then Scan list and the gold Buy next
+  local bar = w.TitleBar(page, "Shopping")
+  page.sub = bar.sub
+  page.buy = w.MakeButton(bar, "Buy next", 240, true)
+  bar:AddRight(page.buy)
+  page.buy:SetScript("OnClick", S.BuyNext)
+  page.buy:SetMotionScriptsWhileDisabled(true)
+  page.buy:SetScript("OnEnter", function(self)
+    w.ShowTip(self, "Buy next", "Buys the first item still short, up to its To buy and never over its Max each. The game quotes the price and you confirm each purchase. Press again for the next item.")
+  end)
+  page.buy:SetScript("OnLeave", w.HideTip)
+  local scan = w.MakeButton(bar, "Scan list", 90)
+  bar:AddRight(scan)
   scan:SetScript("OnClick", S.ScanList)
   scan:SetScript("OnEnter", function(self)
     w.ShowTip(self, "Scan list", "Loads live listings for every item still short.")
   end)
   scan:SetScript("OnLeave", w.HideTip)
+  page.sub:SetPoint("RIGHT", scan, "LEFT", -12, 0)
 
   page.list = w.CreateList(page, ROWS)
-  page.list:SetPoint("TOPLEFT", 0, LIST_TOP)
-  page.list:SetPoint("RIGHT", -8, 0)
+  page.list:SetPoint("TOPLEFT", 0, -w.TITLE_BAR_H)
+  page.list:SetPoint("RIGHT", -w.SCROLLBAR_W, 0)
   page.list:SetHeight(w.ListHeight(ROWS))
   page.list:SetColumns(COLUMNS)
   page.list.onRightClick = function(entry)
@@ -298,25 +298,24 @@ function View.Build(parent)
     SyncEdits()
   end
 
-  local addLabel = w.MakeText(page, "GameFontDisableSmall")
-  addLabel:SetPoint("TOPLEFT", page.list, "BOTTOMLEFT", 8, -8)
-  addLabel:SetText("Add an item: Shift-click it from your bags or a link, or type its name. Right-click a row to remove it.")
-  page.addBox = w.MakeEdit(page, 200)
+  -- the Add row along the bottom
+  local add = CreateFrame("Frame", nil, page)
+  add:SetPoint("BOTTOMLEFT")
+  add:SetPoint("BOTTOMRIGHT")
+  add:SetHeight(ADD_ROW_H)
+  w.Fill(add, C.bar)
+  w.Edge(add, "TOP")
+  local addLabel = w.ColorText(add, "GameFontHighlightSmall", C.dim)
+  addLabel:SetPoint("LEFT", 14, 0)
+  addLabel:SetText("Add item")
+  page.addBox = w.MakeEdit(add, 300)
   page.addBox:SetPoint("LEFT", addLabel, "RIGHT", 10, 0)
   page.addBox:SetScript("OnEnterPressed", AddFromBox)
+  w.SetPlaceholder(page.addBox, "Type a name or shift-click an item")
   w.OnLinkInsert(page.addBox, function(link) AddItem(ns.PriceKey(link)) end)
-
-  page.buy = w.MakeButton(page, "Buy next", 240)
-  page.buy:SetPoint("BOTTOMRIGHT", -8, 8)
-  page.buy:SetScript("OnClick", S.BuyNext)
-  page.buy:SetMotionScriptsWhileDisabled(true)
-  page.buy:SetScript("OnEnter", function(self)
-    w.ShowTip(self, "Buy next", "Buys the first item still short, up to its To buy and never over its Max each. The game quotes the price and you confirm each purchase. Press again for the next item.")
-  end)
-  page.buy:SetScript("OnLeave", w.HideTip)
-  page.footer = w.MakeText(page, "GameFontHighlightSmall")
-  page.footer:SetPoint("LEFT", page, "BOTTOMLEFT", 12, 19)
-  page.footer:SetPoint("RIGHT", page.buy, "LEFT", -12, 0)
+  local removeHint = w.ColorText(add, "GameFontHighlightSmall", C.faint, "RIGHT")
+  removeHint:SetPoint("RIGHT", -14, 0)
+  removeHint:SetText("Right-click a row to remove it.")
 
   -- Have changes as bags and the bank change
   page:RegisterEvent("BAG_UPDATE_DELAYED")

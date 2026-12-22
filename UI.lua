@@ -12,11 +12,60 @@ local CONTENT_DROP = 6
 local CONTENT_TOP = 50 + CONTENT_DROP
 local BUY, GAIN, WARN, GREY, LABEL = ns.COLOR.BUY, ns.COLOR.GAIN, ns.COLOR.WARN, ns.COLOR.GREY, ns.COLOR.LABEL
 
-local function MakeButton(parent, text, width)
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-  b:SetSize(width or 110, 22)
-  b:SetText(text)
-  return b
+-------------------------------------------------------------------------------
+-- The flat kit: one dark palette, and the widgets every page is built from
+-------------------------------------------------------------------------------
+ns.FLAT = {
+  page = { 0.047, 0.051, 0.063, 1 },     -- the pane, and the inside of boxes
+  bar = { 0.067, 0.075, 0.094, 1 },      -- title bars, table headers and a panel's footer
+  rail = { 0.082, 0.090, 0.110, 1 },
+  line = { 0.149, 0.165, 0.200, 1 },     -- dividers, a plain button
+  border = { 0.220, 0.235, 0.290, 1 },   -- 1 px borders, a switch that is off
+  rowLine = { 1, 1, 1, 0.06 },
+  hover = { 1, 1, 1, 0.045 },
+  accent = { 1, 0.761, 0.302, 1 },       -- gold: selection, changed values, a switch that is on
+  selected = { 1, 0.761, 0.302, 0.10 },
+  buy = { 0.373, 0.827, 0.373, 0.08 },   -- green: the listing levels Buy buys, watchlist items to buy
+  text = { 0.933, 0.933, 1, 1 },
+  muted = { 0.620, 0.651, 0.722, 1 },    -- rail entries, options not chosen
+  dim = { 0.533, 0.565, 0.627, 1 },      -- descriptions, sub lines, column titles
+  faint = { 0.400, 0.400, 0.467, 1 },    -- "Default", hints
+}
+local C = ns.FLAT
+
+local function SetColor(region, color)
+  if region.SetColorTexture then
+    region:SetColorTexture(color[1], color[2], color[3], color[4])
+  else
+    region:SetTextColor(color[1], color[2], color[3], color[4])
+  end
+end
+
+local function Fill(frame, color, layer)
+  local texture = frame:CreateTexture(nil, layer or "BACKGROUND")
+  texture:SetAllPoints()
+  SetColor(texture, color)
+  return texture
+end
+
+-- A 1 px line just inside one side of frame: "TOP", "BOTTOM", "LEFT" or "RIGHT"
+local EDGE_ENDS = { TOP = { "TOPLEFT", "TOPRIGHT" }, BOTTOM = { "BOTTOMLEFT", "BOTTOMRIGHT" }, LEFT = { "TOPLEFT", "BOTTOMLEFT" }, RIGHT = { "TOPRIGHT", "BOTTOMRIGHT" } }
+local function Edge(frame, side, color)
+  local line = frame:CreateTexture(nil, "BORDER")
+  line:SetPoint(EDGE_ENDS[side][1])
+  line:SetPoint(EDGE_ENDS[side][2])
+  if side == "TOP" or side == "BOTTOM" then line:SetHeight(1) else line:SetWidth(1) end
+  SetColor(line, color or C.line)
+  return line
+end
+
+-- A 1 px border just inside frame; frame:SetBorderColor recolours it
+local function Border(frame, color)
+  local edges = {}
+  for i, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do edges[i] = Edge(frame, side, color) end
+  function frame.SetBorderColor(_, to)
+    for _, edge in ipairs(edges) do SetColor(edge, to) end
+  end
 end
 
 local function MakeText(parent, font, justify)
@@ -25,15 +74,119 @@ local function MakeText(parent, font, justify)
   return t
 end
 
+local function ColorText(parent, font, color, justify)
+  local text = MakeText(parent, font, justify)
+  SetColor(text, color)
+  return text
+end
+
+-- A flat button. primary makes it the gold one, for a page's main action. Greys out while
+-- disabled. button:SetSelected(on) marks the one chosen in a row of choices, gold-tinted with
+-- gold text as the rail's selected page is.
+local function MakeButton(parent, text, width, primary)
+  local fill, edge = primary and C.accent or C.line, primary and C.accent or C.border
+  local button = CreateFrame("Button", nil, parent)
+  button:SetSize(width or 110, 22)
+  local background = Fill(button, fill)
+  Border(button, edge)
+  Fill(button, C.hover, "HIGHLIGHT")
+  button:SetNormalFontObject(primary and "GameFontBlackSmall" or "GameFontHighlightSmall")
+  button:SetDisabledFontObject("GameFontDisableSmall")
+  button:SetText(text)
+  button:SetScript("OnEnable", function(self)
+    SetColor(background, fill)
+    self:SetBorderColor(edge)
+  end)
+  button:SetScript("OnDisable", function(self)
+    SetColor(background, C.line)
+    self:SetBorderColor(C.border)
+  end)
+  function button.SetSelected(self, on)
+    SetColor(background, on and C.selected or fill)
+    self:SetBorderColor(on and C.accent or edge)
+    self:SetNormalFontObject(on and "GameFontNormalSmall" or (primary and "GameFontBlackSmall" or "GameFontHighlightSmall"))
+  end
+  return button
+end
+
+-- A flat box. The script template keeps the game's focus handling, such as selecting the text
+-- on focus, without its grey box.
 local function MakeEdit(parent, width)
-  local e = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+  local e = CreateFrame("EditBox", nil, parent, "InputBoxScriptTemplate")
   e:SetSize(width, 20)
   e:SetAutoFocus(false)
+  e:SetFontObject("GameFontHighlightSmall")
+  e:SetTextInsets(6, 6, 0, 0)
+  Fill(e, C.page)
+  Border(e, C.border)
   e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   return e
 end
 
--- Blizzard's top tab, sized to its label. Tabs are views; actions stay red buttons.
+-- A flat on/off switch, gold while on. A click calls onToggle(switch, on) with the flipped value;
+-- switch:SetChecked(on) shows a value and switch:GetChecked() reads it. Dims while disabled.
+local TOGGLE_W, TOGGLE_H, KNOB = 30, 16, 12
+local function MakeToggle(parent, onToggle)
+  local toggle = CreateFrame("Button", nil, parent)
+  toggle:SetSize(TOGGLE_W, TOGGLE_H)
+  local track = Fill(toggle, C.border)
+  local knob = toggle:CreateTexture(nil, "ARTWORK")
+  knob:SetSize(KNOB, KNOB)
+  function toggle:SetChecked(on)
+    self.checked = on and true or false
+    SetColor(track, on and C.accent or C.border)
+    SetColor(knob, on and C.rail or C.muted)
+    knob:ClearAllPoints()
+    knob:SetPoint(on and "RIGHT" or "LEFT", on and -2 or 2, 0)
+  end
+  function toggle:GetChecked() return self.checked end
+  toggle:SetScript("OnClick", function(self)
+    self:SetChecked(not self.checked)
+    onToggle(self, self.checked)
+  end)
+  toggle:SetScript("OnEnable", function(self) self:SetAlpha(1) end)
+  toggle:SetScript("OnDisable", function(self) self:SetAlpha(0.4) end)
+  toggle:SetChecked(false)
+  return toggle
+end
+
+-- Small gold capitals over a panel. title:SetTitle(text) capitalises plain text.
+local function PanelTitle(parent)
+  local title = ColorText(parent, "GameFontNormalSmall", C.accent)
+  title:SetWordWrap(false)
+  function title.SetTitle(self, to) self:SetText(to:upper()) end
+  return title
+end
+
+-- A page's top strip, across the top of parent: bar.title, a grey bar.sub after it, and the
+-- page's controls at the right, each added with bar:AddRight(control) to the left of the last
+local TITLE_BAR_H, TITLE_PAD, TITLE_GAP = 38, 14, 6
+local function TitleBar(parent, title)
+  local bar = CreateFrame("Frame", nil, parent)
+  bar:SetPoint("TOPLEFT")
+  bar:SetPoint("TOPRIGHT")
+  bar:SetHeight(TITLE_BAR_H)
+  Fill(bar, C.bar)
+  Edge(bar, "BOTTOM")
+  bar.title = ColorText(bar, "GameFontHighlightLarge", C.text)
+  bar.title:SetPoint("LEFT", TITLE_PAD, 0)
+  bar.title:SetText(title)
+  bar.sub = ColorText(bar, "GameFontHighlightSmall", C.dim)
+  bar.sub:SetPoint("LEFT", bar.title, "RIGHT", 10, 0)
+  bar.sub:SetWordWrap(false)
+  local last
+  function bar.AddRight(self, control)
+    if last then
+      control:SetPoint("RIGHT", last, "LEFT", -TITLE_GAP, 0)
+    else
+      control:SetPoint("RIGHT", self, "RIGHT", -TITLE_PAD, 0)
+    end
+    last = control
+  end
+  return bar
+end
+
+-- Blizzard's top tab, sized to its label. Tabs are views; actions stay buttons.
 local TAB_PADDING = 12
 local function FitTab(tab) PanelTemplates_TabResize(tab, TAB_PADDING) end
 local function MakeTab(parent, text)
@@ -75,49 +228,43 @@ local function MakeTabRow(parent, x, y, defs, onSelect)
   return tabs
 end
 
--- A small text switch, in place of a row of buttons: the options side by side, the selected one
--- gold and underlined, the others grey. options: { { key, label } }; onSelect(key) runs when the
--- player picks another option. The switch is as wide as its labels; anchor it by any point.
-local SWITCH_GAP, SWITCH_HEIGHT = 10, 16
+-- A segmented control: the options side by side in one border, the selected one filled gold.
+-- options: { { key, label } }; onSelect(key) runs when the player picks another option, and
+-- switch:Select(key) shows one selected. As wide as its labels; anchor it by any point.
+local SEGMENT_H, SEGMENT_PAD = 18, 9
 local function MakeSwitch(parent, options, onSelect)
   local switch = CreateFrame("Frame", nil, parent)
-  switch:SetHeight(SWITCH_HEIGHT)
+  Border(switch, C.border)
   switch.buttons = {}
-  local x = 0
+  local x = 1
   for i, option in ipairs(options) do
     local button = CreateFrame("Button", nil, switch)
-    button.key, button.label = option.key, option.label
-    button.text = MakeText(button, "GameFontHighlightSmall")
-    button.text:SetPoint("LEFT")
+    button.key = option.key
+    button.fill = Fill(button, C.accent)
+    button.fill:Hide()   -- until Select shows one
+    Fill(button, C.hover, "HIGHLIGHT")
+    button.text = ColorText(button, "GameFontHighlightSmall", C.muted, "CENTER")
+    button.text:SetPoint("CENTER")
     button.text:SetText(option.label)
-    local width = button.text:GetStringWidth()
-    button:SetSize(width, SWITCH_HEIGHT)
+    local width = button.text:GetStringWidth() + 2 * SEGMENT_PAD
+    button:SetSize(width, SEGMENT_H - 2)
     button:SetPoint("LEFT", x, 0)
-    x = x + width + SWITCH_GAP
-    button.underline = button:CreateTexture(nil, "ARTWORK")
-    button.underline:SetColorTexture(1, 0.82, 0, 1)
-    button.underline:SetHeight(1)
-    button.underline:SetPoint("BOTTOMLEFT")
-    button.underline:SetPoint("BOTTOMRIGHT")
+    x = x + width
     button:SetScript("OnClick", function(self)
       if switch.selected == self.key then return end
       switch:Select(self.key)
       onSelect(self.key)
     end)
-    button:SetScript("OnEnter", function(self)
-      if switch.selected ~= self.key then self.text:SetText(self.label) end
-    end)
-    button:SetScript("OnLeave", function() switch:Select(switch.selected) end)
     switch.buttons[i] = button
   end
-  switch:SetWidth(math.max(0, x - SWITCH_GAP))
+  switch:SetSize(x + 1, SEGMENT_H)
 
   function switch:Select(key)
     self.selected = key
     for _, button in ipairs(self.buttons) do
       local on = button.key == key
-      button.text:SetText((on and LABEL or GREY) .. button.label .. "|r")
-      button.underline:SetShown(on)
+      button.fill:SetShown(on)
+      SetColor(button.text, on and C.rail or C.muted)
     end
   end
   return switch
@@ -284,23 +431,19 @@ end
 -- Dropdown button and placeholder text
 -------------------------------------------------------------------------------
 
--- A button that reads as a dropdown: a dark box, its text on the left, an arrow on the right.
+-- A button that reads as a dropdown: a flat box, its text on the left, an arrow on the right.
 -- Set its OnClick to show a menu; dropdown:SetLabel(text) sets the text.
 local function MakeDropdown(parent, width)
   local dropdown = CreateFrame("Button", nil, parent)
   dropdown:SetSize(width, 22)
-  local edge = dropdown:CreateTexture(nil, "BACKGROUND", nil, 0)
-  edge:SetAllPoints()
-  edge:SetColorTexture(0.42, 0.35, 0.23, 1)
-  local bg = dropdown:CreateTexture(nil, "BACKGROUND", nil, 1)
-  bg:SetPoint("TOPLEFT", 1, -1)
-  bg:SetPoint("BOTTOMRIGHT", -1, 1)
-  bg:SetColorTexture(0, 0, 0, 0.85)
-  dropdown:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+  Fill(dropdown, C.page)
+  Border(dropdown, C.border)
+  Fill(dropdown, C.hover, "HIGHLIGHT")
   local arrow = dropdown:CreateTexture(nil, "ARTWORK")
-  arrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
-  arrow:SetSize(20, 20)
-  arrow:SetPoint("RIGHT", 1, 0)
+  arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+  arrow:SetVertexColor(C.muted[1], C.muted[2], C.muted[3])
+  arrow:SetSize(12, 12)
+  arrow:SetPoint("RIGHT", -6, -2)
   dropdown.text = MakeText(dropdown, "GameFontHighlightSmall")
   dropdown.text:SetPoint("LEFT", 8, 0)
   dropdown.text:SetPoint("RIGHT", arrow, "LEFT", -2, 0)
@@ -312,7 +455,7 @@ end
 -- Grey text inside an empty edit box, saying what to type; it hides while the box has focus or text
 local function SetPlaceholder(box, text)
   local placeholder = MakeText(box, "GameFontDisableSmall")
-  placeholder:SetPoint("LEFT", 2, 0)
+  placeholder:SetPoint("LEFT", 6, 0)   -- where MakeEdit's text starts
   placeholder:SetPoint("RIGHT", -4, 0)
   placeholder:SetWordWrap(false)
   placeholder:SetText(text)
@@ -359,23 +502,23 @@ local function ColumnColor(col, text)
   return text
 end
 
--- A thin scrollbar just outside a list's right edge, so it never covers the last column; a list
--- needs SCROLLBAR_W of room to its right. Shown only while there are more rows than fit.
--- Dragging it sets the list's offset; the mouse wheel still scrolls too.
+-- A thin scrollbar just outside a list's right edge, top below the list's top (22, under its
+-- column titles, by default), so it never covers the last column; a list needs SCROLLBAR_W of
+-- room to its right. Dragging it sets list.offset and calls list:Refresh(); the mouse wheel
+-- still scrolls too. The list calls bar:Sync(offset, maxOffset) as it redraws, and the bar
+-- shows only while there is more to scroll.
 local SCROLLBAR_W = 8
-local function CreateScrollBar(list)
+local function CreateScrollBar(list, top)
   local bar = CreateFrame("Slider", nil, list)
   bar:SetOrientation("VERTICAL")
   bar:SetWidth(SCROLLBAR_W)
-  bar:SetPoint("TOPLEFT", list, "TOPRIGHT", 0, -22)
+  bar:SetPoint("TOPLEFT", list, "TOPRIGHT", 0, -(top or 22))
   bar:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT")
   bar:SetValueStep(1)
   bar:SetObeyStepOnDrag(true)
-  local track = bar:CreateTexture(nil, "BACKGROUND")
-  track:SetAllPoints()
-  track:SetColorTexture(1, 1, 1, 0.06)
+  Fill(bar, C.line)
   local thumb = bar:CreateTexture(nil, "ARTWORK")
-  thumb:SetColorTexture(0.96, 0.77, 0.09, 0.55)
+  SetColor(thumb, C.border)
   thumb:SetSize(SCROLLBAR_W, 28)
   bar:SetThumbTexture(thumb)
   bar:SetScript("OnValueChanged", function(_, value)
@@ -386,9 +529,23 @@ local function CreateScrollBar(list)
       list:Refresh()
     end
   end)
+  function bar.Sync(self, offset, maxOffset)
+    self:SetShown(maxOffset > 0)
+    if maxOffset <= 0 then return end
+    -- a shrinking range clamps the bar's old value; that must not move the list
+    list.syncingBar = true
+    self:SetMinMaxValues(0, maxOffset)
+    self:SetValue(offset)
+    list.syncingBar = false
+  end
   bar:Hide()
   return bar
 end
+
+-- The sorted column's gold marker
+local SORT_DOWN = "|TInterface\\Buttons\\Arrow-Down-Up:10:10:0:-1:16:16:0:16:0:16:255:194:77|t"
+local SORT_UP = "|TInterface\\Buttons\\Arrow-Up-Up:10:10:0:1:16:16:0:16:0:16:255:194:77|t"
+local CLEAR = { 0, 0, 0, 0 }
 
 local function CreateList(parent, rows)
   local size = rows or ROWS
@@ -401,6 +558,13 @@ local function CreateList(parent, rows)
     self:Refresh()
   end)
   list.scrollBar = CreateScrollBar(list)
+  -- the column titles' darker bar, with a line under it
+  list.headerBar = CreateFrame("Frame", nil, list)
+  list.headerBar:SetPoint("TOPLEFT")
+  list.headerBar:SetPoint("TOPRIGHT")
+  list.headerBar:SetHeight(22)
+  Fill(list.headerBar, C.bar)
+  Edge(list.headerBar, "BOTTOM")
   for i = 1, size do
     local row = CreateFrame("Button", nil, list)
     row:SetHeight(ROW_H)
@@ -408,13 +572,12 @@ local function CreateList(parent, rows)
     row:SetPoint("RIGHT")
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
+    Edge(row, "BOTTOM", C.rowLine)
     row.bar = row:CreateTexture(nil, "BORDER")   -- an entry's share, as a bar from the left
     row.bar:SetPoint("TOPLEFT")
     row.bar:SetPoint("BOTTOMLEFT")
     row.bar:SetColorTexture(0.96, 0.77, 0.09, 0.18)
-    local hl = row:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 1, 1, 0.08)
+    Fill(row, C.hover, "HIGHLIGHT")
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(16, 16)
     row.icon:SetPoint("LEFT", 8, 0)
@@ -448,9 +611,9 @@ local function CreateList(parent, rows)
   local function Header(c)
     local header = list.headers[c]
     if header then return header end
-    header = CreateFrame("Button", nil, list)
+    header = CreateFrame("Button", nil, list.headerBar)
     header:SetHeight(18)
-    header.label = MakeText(header, "GameFontNormalSmall")
+    header.label = ColorText(header, "GameFontHighlightSmall", C.dim)
     header.label:SetAllPoints()
     header.index = c
     header:SetScript("OnClick", function(self)
@@ -535,7 +698,7 @@ local function CreateList(parent, rows)
         header:SetWidth(col[2] - 8)
         header.label:SetJustifyH(col[3] or "LEFT")
         local arrow = ""
-        if sortCol == c then arrow = sortDesc and " v" or " ^" end
+        if sortCol == c then arrow = " " .. (sortDesc and SORT_DOWN or SORT_UP) end
         header.label:SetText(col[1] .. arrow)
         header.title, header.tip = col[1], col[4]
         header:Show()
@@ -571,34 +734,21 @@ local function CreateList(parent, rows)
         row:SetAlpha(entry.dim and 0.45 or 1)
         row.bar:SetShown(entry.bar ~= nil)
         if entry.bar then row.bar:SetWidth(math.max(1, entry.bar * self:GetWidth())) end
-        if entry.highlight then
-          row.bg:SetColorTexture(0.18, 0.32, 0.45, 0.45)
-        elseif entry.tint then
-          row.bg:SetColorTexture(entry.tint[1], entry.tint[2], entry.tint[3], entry.tint[4])
-        elseif (i + self.offset) % 2 == 0 then
-          row.bg:SetColorTexture(1, 1, 1, 0.03)
-        else
-          row.bg:SetColorTexture(0, 0, 0, 0)
-        end
+        -- entry.selected paints the row gold, entry.buyLevel green, entry.tint any colour
+        SetColor(row.bg, (entry.selected and C.selected) or (entry.buyLevel and C.buy) or entry.tint or CLEAR)
         row:Show()
       else
         row:Hide()
       end
     end
+    self.headerBar:SetShown(#data > 0)
     for c, header in ipairs(self.headers) do header:SetShown(#data > 0 and self.columns[c] ~= nil) end
     self.empty:SetText(#data == 0 and self.emptyText or "")
     self.empty:SetShown(#data == 0)
     -- a list longer than it shows says which rows are on screen, "1–16 of 105", and scrolls
     local scrolls = #data > size
     self.count:SetText(scrolls and string.format("%d–%d of %d", self.offset + 1, self.offset + size, #data) or "")
-    self.scrollBar:SetShown(scrolls)
-    if scrolls then
-      -- a shrinking range clamps the bar's old value; that must not move the list
-      self.syncingBar = true
-      self.scrollBar:SetMinMaxValues(0, #data - size)
-      self.scrollBar:SetValue(self.offset)
-      self.syncingBar = false
-    end
+    self.scrollBar:Sync(self.offset, #data - size)
   end
   return list
 end
@@ -678,7 +828,7 @@ local function WatchData()
     local name = ns.Name(id)
     local days = ns.DaysOfData(id)
     data[#data + 1] = {
-      id = id, status = status, name = name, highlight = (status == "buy"), dim = stale,
+      id = id, status = status, name = name, tint = status == "buy" and C.buy or nil, dim = stale,
       cells = { ns.ColorName(id), cur.w, cur.m, range, entry.buy, entry.sell, under, statusText },
       sort = { name, cur.w, cur.m, stats.n > 0 and stats.p25 or nil, entry.buy, entry.sell, cur.under, -STATUS_ORDER[status] },
       suffixes = { ns.DataSuffix(days) }, itemTip = ns.LowDataTip(days),
@@ -907,6 +1057,9 @@ ns.widgets = {
   OnLinkInsert = OnLinkInsert, CreateList = CreateList, ShortAge = ShortAge, MakeTabRow = MakeTabRow, SelectTab = SelectTab, MakeSwitch = MakeSwitch, FitText = FitText, CreateChart = CreateChart, ShowMenu = ShowMenu, Prompt = Prompt, Confirm = Confirm,
   MakeDropdown = MakeDropdown, SetPlaceholder = SetPlaceholder, ListHeight = function(rows) return 22 + rows * ROW_H end,
   CONTENT_DROP = CONTENT_DROP,
+  SetColor = SetColor, Fill = Fill, Border = Border, Edge = Edge, ColorText = ColorText, MakeToggle = MakeToggle,
+  PanelTitle = PanelTitle, TitleBar = TitleBar, TITLE_BAR_H = TITLE_BAR_H, SCROLLBAR_W = SCROLLBAR_W,
+  CreateScrollBar = CreateScrollBar,
 }
 
 -------------------------------------------------------------------------------
@@ -1653,7 +1806,7 @@ local function Build()
   ui.addBox:SetPoint("LEFT", label, "RIGHT", 12, 0)
   ui.addBox:SetScript("OnEnterPressed", AddFromBox)
   local placeholder = MakeText(ui.addBox, "GameFontDisableSmall")
-  placeholder:SetPoint("LEFT", 2, 0)
+  placeholder:SetPoint("LEFT", 6, 0)
   placeholder:SetText("Type a name or shift-click an item")
   local function UpdatePlaceholder(box) placeholder:SetShown(box:GetText() == "" and not box:HasFocus()) end
   for _, event in ipairs({ "OnTextChanged", "OnEditFocusGained", "OnEditFocusLost" }) do

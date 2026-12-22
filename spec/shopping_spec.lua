@@ -98,11 +98,11 @@ describe("the Shopping tab", function()
       { Status(1), Status(2), Status(3), Status(4), Status(5), Status(6) })
   end)
 
-  it("shows the total within max and the next purchase under the list", function()
+  it("shows how many are short, the total within max and the next purchase over the list", function()
     local page = ns.ShoppingView.Build(CreateFrame("Frame"))
     local function Keep(region) function region:SetText(text) self.text = text end end
     Keep(page.buy)
-    Keep(page.footer)
+    Keep(page.sub)
     Restock(1, 20, 15, 1)
     have[1] = 6
     ns.ladders[1] = Held({ { 12, 40 } })
@@ -110,7 +110,7 @@ describe("the Shopping tab", function()
     ns.ladders[2] = Held({ { 90, 1 } })
     page:Refresh()
     assert.equal("Buy next: 14 × item:1", page.buy.text)
-    assert.equal("To buy: 2 items, about 2s 58c at the cheapest prices within your max", addon.Plain(page.footer.text))
+    assert.matches("^2 short · 2s 58c to restock · prices live", addon.Plain(page.sub.text))
   end)
 
   it("buys only the shortfall, and only units at or under max", function()
@@ -136,16 +136,14 @@ describe("the Shopping tab", function()
     local page = ns.ShoppingView.Build(CreateFrame("Frame"))
     local function Keep(region) function region:SetText(text) self.text = text end end
     Keep(page.buy)
-    Keep(page.footer)
-    Keep(page.note)
+    Keep(page.sub)
     Restock(1, 5, 100, 1)
     page:Refresh()
     assert.equal("Buy next: 5 × item:1", page.buy.text)
-    assert.equal("1 item not scanned yet", addon.Plain(page.footer.text))
-    assert.matches("prices not scanned yet", addon.Plain(page.note.text))
+    assert.equal("1 short · 1 item not scanned yet · prices not scanned yet", addon.Plain(page.sub.text))
     ns.ladders[1] = Held({ { 90, 9 } }, "scan")
     page:Refresh()
-    assert.matches("prices partly from the full scan", addon.Plain(page.note.text))
+    assert.matches("prices partly from the full scan", addon.Plain(page.sub.text))
   end)
 
   -- A page whose first row's edit boxes keep focus and text as the game's do
@@ -324,11 +322,11 @@ describe("the Shopping tab", function()
     assert.is_true(ns.scanState.running)
   end)
 
-  it("leaves Restock-off items out of Buy next, Scan list and the footer", function()
+  it("leaves Restock-off items out of Buy next, Scan list and the restock count and cost", function()
     local page = ns.ShoppingView.Build(CreateFrame("Frame"))
     local function Keep(region) function region:SetText(text) self.text = text end end
     Keep(page.buy)
-    Keep(page.footer)
+    Keep(page.sub)
     ns.Shopping.SetRule(1, 10, false)   -- short, listed cheap, and added first
     ns.R().shopping[1].added = 1
     ns.ladders[1] = Held({ { 5, 40 } })
@@ -338,7 +336,7 @@ describe("the Shopping tab", function()
     ns.ladders[3] = Held({ { 90, 9 } })
     page:Refresh()
     assert.equal("Buy next: 4 × item:3", page.buy.text)
-    assert.equal("To buy: 1 item, about 3s 60c at the cheapest prices within your max", addon.Plain(page.footer.text))
+    assert.matches("^1 short · 3s 60c to restock · ", addon.Plain(page.sub.text))
     local scanned
     ns.StartWatchScan = function(keys) scanned = keys end
     ns.Shopping.ScanList()

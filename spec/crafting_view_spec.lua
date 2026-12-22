@@ -268,7 +268,7 @@ describe("Crafting view", function()
       assert.same({}, panel.list.data)
       local data = Learnable(panel)
       assert.is_true(#data > 100)
-      assert.is_true(data[1].highlight)
+      assert.is_true(data[1].selected)
     end)
 
     it("asks for the profession window while no recipe is read, and says when none matches", function()

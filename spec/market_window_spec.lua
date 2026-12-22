@@ -79,7 +79,7 @@ describe("MarketWall's auction house window", function()
   end)
 
   describe("its rail", function()
-    it("groups the pages as Find, Buy, Sell and Make, with Settings at the bottom", function()
+    it("groups the pages as Buy, Sell, Find and Make, with Settings at the bottom", function()
       local groups = {}
       for _, group in ipairs(ns.Window.RAIL) do
         local keys = {}
@@ -87,9 +87,9 @@ describe("MarketWall's auction house window", function()
         groups[#groups + 1] = { group.title, keys }
       end
       assert.same({
-        { "Find", { "watch", "snipes", "dips", "bait" } },
         { "Buy", { "buy", "shopping" } },
         { "Sell", { "sell", "disenchant" } },
+        { "Find", { "watch", "snipes", "dips", "bait" } },
         { "Make", { "crafting" } },
       }, groups)
       assert.equal("settings", ns.Window.RAIL_BOTTOM.key)

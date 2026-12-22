@@ -208,7 +208,7 @@ local function ListData()
     local confirmed = B.Flagged(r)
     local days = ns.DaysOfData(item.id)
     data[i] = {
-      id = item.id, highlight = (item.id == selectedID), dim = not confirmed, confirmed = confirmed,
+      id = item.id, selected = (item.id == selectedID), dim = not confirmed, confirmed = confirmed,
       cells = {
         ns.ColorName(item.id), r.p, r.w, string.format("%d%%", ns.Round(B.Under(r) * 100)),
         -- the answer is green only while copies pile up on confirmed bait

@@ -1,8 +1,10 @@
--- MarketWall: the Buy page (Search on the window's rail). Searches the auction house by name, as the game's
--- Browse tab does, so it finds every item listed. Left: the results. Right: the picked item's
--- live listings and Buy N at most X each, which buys through ns.BuyUnder (Buy.lua).
+-- MarketWall: the Buy page (Search on the window's rail). Searches the auction house by category
+-- and by name, as the game's Browse tab does, so it finds every item listed. Left: the game's
+-- categories. Middle: the results. Right: the picked item's live listings and Buy N at most X
+-- each, which buys through ns.BuyUnder (Buy.lua).
 local _, ns = ...
 local W, P, PV, S = ns.Wall, ns.SellPricing, ns.PriceView, ns.Shopping
+local C = ns.FLAT
 
 local View = {}
 ns.BuyView = View
@@ -13,32 +15,30 @@ local SORTS = { { sortOrder = 0, reverseSort = false } }   -- by price, as Scan.
 -- every quality, as the Browse tab searches by default
 local QUALITIES = { "PoorQuality", "CommonQuality", "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality" }
 
--- The page is 782 x 480 in the window's page area, as the Sell page is
-local WIDTH, HEIGHT = 782, 480
-local SEARCH_Y, PANEL_TOP = -52, -80
-local PANEL_HEIGHT = HEIGHT + PANEL_TOP
-local RESULTS_WIDTH, DETAIL_X = 330, 338
-local DETAIL_WIDTH = WIDTH - DETAIL_X
-local RESULT_ROWS, LISTING_ROWS = 16, 10
-local LISTINGS_TOP = -26
-local SELECTED_TINT = { 1, 0.82, 0, 0.12 }
-local BOUGHT_TINT = { 0.37, 0.83, 0.37, 0.12 }
+-- The page fills the window's page area, 830 x 555: the title bar, then the category tree,
+-- the results and the picked item's column side by side
+local TREE_W, RESULTS_W = 170, 330
+local TREE_TOP, TREE_ROW_H, TREE_ROWS, TREE_TEXT_X, TREE_INDENT = 6, 18, 28, 18, 14
+local RECENT_GAP = 8
+local COLUMN_TITLE_H, BUY_BLOCK_H = 24, 92
+local RESULT_ROWS, LISTING_ROWS = 22, 18
 
 local RESULT_COLUMNS = {
-  { "Item", 140, nil, "Every item listed whose name matches. Click a row for its live listings." },
-  { "Cheapest", 70, "RIGHT", "The cheapest listing right now.", money = true },
-  { "Wall", 65, "RIGHT", "MarketWall's wall: the lowest price level with real supply behind it. No wall: MarketWall has only older history for the item. A dash: MarketWall has never recorded it.", money = true },
+  { "Item", 128, nil, "Every item listed in the picked category whose name matches. Click a row for its live listings." },
+  { "Cheapest", 68, "RIGHT", "The cheapest listing right now.", money = true },
+  { "Wall", 62, "RIGHT", "MarketWall's wall: the lowest price level with real supply behind it. No wall: MarketWall has only older history for the item. A dash: MarketWall has never recorded it.", money = true },
   { "Listed", 55, "RIGHT", "Units listed right now." },
 }
 local LISTING_COLUMNS = {
-  { "Price each", 130, nil, "Each price level listed right now, cheapest first. Click a row to set Max each to it." },
-  { "Units", 80, "RIGHT", "Units listed at this price." },
-  { "Running total", 110, "RIGHT", "Units listed at this price or cheaper." },
-  { "", 116, "RIGHT", cellTip = true },
+  { "Price each", 96, nil, "Each price level listed right now, cheapest first. Click a row to set Max each to it." },
+  { "Units", 56, "RIGHT", "Units listed at this price." },
+  { "Running", 70, "RIGHT", "Units listed at this price or cheaper." },
+  { "", 92, "RIGHT", cellTip = true },
 }
 
 local page
-local search        -- the latest search: { text, results, waiting, failed, superseded, t }
+local search        -- the latest search: { text, path, results, waiting, failed, superseded }
+local tree = {}     -- the category tree's state, as View.Pick keeps it
 local selected      -- the picked result's price key
 local maxEach, maxEdited, typedN
 local waitingKey    -- an item whose listings load once the scanner is free
@@ -119,6 +119,64 @@ function View.AddToShopping(key, n)
 end
 
 -------------------------------------------------------------------------------
+-- Categories: the game's own list, as its Browse tab shows it
+-------------------------------------------------------------------------------
+
+-- The game's category list, AuctionCategories, or nil without one. It loads with the game's
+-- auction house window, so it is read each time.
+function View.Categories()
+  if type(AuctionCategories) == "table" and #AuctionCategories > 0 then return AuctionCategories end
+end
+
+-- A click in the tree on a top-level category (sub nil) or on one of its subcategories. state:
+-- { top, sub }, indexes into the list of the picked category. The picked top-level category is
+-- the open one, so one opens at a time, as in the game's list. Picking the picked one again
+-- steps back: a subcategory to its parent, a top-level one to no category, closed.
+function View.Pick(state, top, sub)
+  if sub then
+    if state.top == top and state.sub == sub then
+      state.sub = nil
+    else
+      state.top, state.sub = top, sub
+    end
+  elseif state.top == top and not state.sub then
+    state.top = nil
+  else
+    state.top, state.sub = top, nil
+  end
+end
+
+-- The tree's rows, top to bottom: every top-level category, with the open one's subcategories
+-- under it. { name, top, sub, depth, expands, open, selected }. The WoW Token category is left
+-- out: the game never browses it, but opens its token frame instead.
+function View.TreeRows(categories, state)
+  local rows = {}
+  for i, category in ipairs(categories) do
+    local isToken = category.flags and category.flags.WOW_TOKEN_FLAG
+    local expands = category.subCategories ~= nil
+    local open = state.top == i and expands
+    if not isToken then
+      rows[#rows + 1] = { name = category.name, top = i, depth = 0, expands = expands, open = open, selected = state.top == i and not state.sub }
+    end
+    if open then
+      for j, sub in ipairs(category.subCategories) do
+        rows[#rows + 1] = { name = sub.name, top = i, sub = j, depth = 1, selected = state.top == i and state.sub == j }
+      end
+    end
+  end
+  return rows
+end
+
+-- The picked category and its path, "Trade Goods › Cloth", or nil with none picked
+function View.Picked(categories, state)
+  local category = categories and state.top and categories[state.top]
+  if not category then return nil end
+  local sub = state.sub and category.subCategories and category.subCategories[state.sub]
+  if sub then return sub, category.name .. " › " .. sub.name end
+  return category, category.name
+end
+
+-------------------------------------------------------------------------------
 -- Search
 -------------------------------------------------------------------------------
 
@@ -128,20 +186,47 @@ local function QualityFilters()
   return filters
 end
 
+-- The browse query for a name, maybe empty, in a category, maybe none, as the game's Browse tab
+-- sends it: the category's class filters, and its implicit filter beside the quality filters.
+-- Nil with neither a name nor a category.
+function View.Query(text, category)
+  if text == "" and not category then return nil end
+  local filters = QualityFilters()
+  if category and category.implicitFilter then filters[#filters + 1] = category.implicitFilter end
+  return { searchString = text, sorts = SORTS, filters = filters, itemClassFilters = category and category.filters }
+end
+
+-- Searches the typed name in the picked category; true once the query is sent
 local function Search(text)
   text = strtrim(text or "")
-  if text == "" then return end
+  local category, path = View.Picked(View.Categories(), tree)
+  local query = View.Query(text, category)
+  if not query then return false end
   local blocked = ns.TradeBlocked()
-  if blocked then ns.Print(blocked) return end
+  if blocked then ns.Print(blocked) return false end
   if not C_AuctionHouse.IsThrottledMessageSystemReady() then
     ns.Print("The auction house is busy. Search again in a moment.")
-    return
+    return false
   end
-  search = { text = text, results = {}, waiting = true }
-  ns.ItemSearch.Remember(ns.R().buySearches, text, RECENT)
+  search = { text = text, path = path, results = {}, waiting = true }
+  if text ~= "" then ns.ItemSearch.Remember(ns.R().buySearches, text, RECENT) end
   page.box:SetText(text)
   page.box:ClearFocus()
-  C_AuctionHouse.SendBrowseQuery({ searchString = text, sorts = SORTS, filters = QualityFilters() })
+  C_AuctionHouse.SendBrowseQuery(query)
+  ns.RefreshUI()
+  return true
+end
+
+-- A category picked or put back lists its items, with the typed name if any. With neither,
+-- the page goes back to how it opened.
+local function PickCategory(top, sub)
+  View.Pick(tree, top, sub)
+  local text = strtrim(page.box:GetText() or "")
+  if text == "" and not View.Picked(View.Categories(), tree) then
+    search = nil
+  elseif Search(text) then
+    return   -- it redraws
+  end
   ns.RefreshUI()
 end
 
@@ -159,22 +244,31 @@ local function OnBrowseEvent(event, added)
       search.superseded = true
       return
     end
-    search.results, search.waiting, search.t = C_AuctionHouse.GetBrowseResults() or {}, false, time()
+    search.results, search.waiting = C_AuctionHouse.GetBrowseResults() or {}, false
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
     if search.waiting or search.superseded then return end
     for _, result in ipairs(added or {}) do search.results[#search.results + 1] = result end
-    search.t = time()
   elseif event == "AUCTION_HOUSE_BROWSE_FAILURE" and search.waiting then
     search.waiting, search.failed = false, true
   end
   ns.ui.dirty = true
 end
 
+-- What the search looked for: Trade Goods › Cloth, "cloth", or "cloth" in Trade Goods › Cloth
+local function Looked(s)
+  local name = s.text ~= "" and ('"' .. s.text .. '"') or nil
+  if name and s.path then return name .. " in " .. s.path end
+  return name or s.path
+end
+
+-- The results' title: "Trade Goods › Cloth · 9 items · live"
 local function HeaderText(rows)
-  if not search then return GREY .. "Search any item listed, by name.|r" end
-  if search.waiting then return GREY .. "Searching...|r" end
-  if search.failed then return WARN .. "The auction house couldn't search. Try again.|r" end
-  return GREY .. string.format("%d result%s · live, %s", #rows, #rows == 1 and "" or "s", ns.Ago(search.t)) .. "|r"
+  if not search then
+    return View.Categories() and "Pick a category, or search by name." or "Search any item listed, by name."
+  end
+  if search.waiting then return Looked(search) .. " · searching..." end
+  if search.failed then return "The auction house couldn't search. Try again." end
+  return string.format("%s · %d item%s · live", Looked(search), #rows, #rows == 1 and "" or "s")
 end
 
 -------------------------------------------------------------------------------
@@ -217,7 +311,7 @@ end
 
 local function RefreshListings(key, held, plan)
   local rows = P.ListingRows(held and held.ladder, PV.LiveWall(key), ns.R().bait[key])
-  for i = 1, plan.levels do rows[i].tint = BOUGHT_TINT end
+  for i = 1, plan.levels do rows[i].buyLevel = true end
   local more = #rows - LISTING_ROWS
   for i = #rows, LISTING_ROWS + 1, -1 do rows[i] = nil end
   if more > 0 then
@@ -257,20 +351,65 @@ local function RefreshDetail()
   page.buy:SetText("Buy " .. ((held and held.kind == "item" and plan.units > 0) and 1 or plan.units))
   page.buy:SetEnabled(plan.units > 0 and ns.CanTrade())
   shown = plan
-  page.watch:SetText(ns.IsWatched(key) and "Stop watching" or "Add to watchlist")
+  page.watch:SetText(ns.IsWatched(key) and "Stop watching" or "Watch")
 end
 
-local function RefreshRecent()
-  local recent = ns.R().buySearches
-  for i, button in ipairs(page.recent) do
-    local text = recent[i]
-    button:SetShown(text ~= nil)
-    if text then
-      button.text:SetText(text)
-      button:SetWidth(button.text:GetStringWidth() + 4)
+-- The results column, x from the page's left, under the title bar
+local function PlaceResults(x)
+  page.middle:SetPoint("TOPLEFT", x, -ns.widgets.TITLE_BAR_H)
+  page.middle:SetPoint("BOTTOMLEFT", x, 0)
+end
+
+-- The tree shows while the game's category list is loaded; the results take its place without
+local function RefreshTree(categories)
+  local t = page.tree
+  local hasTree = categories ~= nil
+  if t:IsShown() ~= hasTree then
+    t:SetShown(hasTree)
+    PlaceResults(hasTree and TREE_W or 0)
+  end
+  if not hasTree then return end
+  t.data = View.TreeRows(categories, tree)
+  t.offset = math.min(t.offset, math.max(0, #t.data - TREE_ROWS))
+  for i, row in ipairs(t.rows) do
+    local entry = t.data[i + t.offset]
+    row.entry = entry
+    row:SetShown(entry ~= nil)
+    if entry then
+      local color = (entry.selected or entry.open) and C.text or C.muted
+      row.text:SetPoint("LEFT", TREE_TEXT_X + entry.depth * TREE_INDENT, 0)
+      row.text:SetText(entry.name)
+      ns.widgets.SetColor(row.text, color)
+      -- ▾ on an open top-level category, ▸ on a closed one: the down arrow turned a quarter
+      row.arrow:SetShown(entry.expands == true)
+      row.arrow:SetRotation(entry.open and 0 or math.pi / 2)
+      row.arrow:SetVertexColor(color[1], color[2], color[3])
+      row.fill:SetShown(entry.selected)
+      row.mark:SetShown(entry.selected)
     end
   end
+  t.scrollBar:Sync(t.offset, #t.data - TREE_ROWS)
+end
+
+-- The recent searches, left to right in what the title bar has left; a name that doesn't fit
+-- ends in an ellipsis, and those after it hide
+local function RefreshRecent()
+  local recent = ns.R().buySearches
   page.recentLabel:SetShown(#recent > 0)
+  local room = page.recentArea:GetWidth() - page.recentLabel:GetStringWidth()
+  for i, button in ipairs(page.recent) do
+    local text = recent[i]
+    room = room - RECENT_GAP
+    button:SetShown(text ~= nil and room > 0)
+    if text and room > 0 then
+      button.search = text
+      button.text:SetWidth(room)
+      ns.widgets.FitText(button.text, text, "")
+      local width = math.min(button.text:GetStringWidth(), room)
+      button:SetWidth(width)
+      room = room - width
+    end
+  end
 end
 
 function View.Refresh()
@@ -283,20 +422,23 @@ function View.Refresh()
   for _, row in ipairs(rows) do
     entries[#entries + 1] = {
       id = row.key,
-      tint = row.key == selected and SELECTED_TINT or nil,
+      selected = row.key == selected,
       cells = { ns.ColorName(row.key), row.cheapest, View.WallCell(row.key), tostring(row.listed) },
     }
   end
+  local categories = View.Categories()
   local empty
   if search and search.waiting then
     empty = "Searching..."
   elseif search and not search.failed then
-    empty = "Nothing listed matches \"" .. search.text .. "\"."
+    empty = search.text == "" and ("Nothing listed in " .. search.path .. ".") or ("Nothing listed matches " .. Looked(search) .. ".")
   else
-    empty = ns.widgets.EmptyText("Search the auction house.", "Type a name and press Enter. It finds every item listed, not only the items MarketWall has seen.")
+    empty = ns.widgets.EmptyText("Search the auction house.", (categories and "Pick a category, or type" or "Type")
+      .. " a name and press Enter. It finds every item listed, not only the items MarketWall has seen.")
   end
   page.results:SetData(entries, empty)
-  page.header:SetText(HeaderText(rows))
+  page.header:SetTitle(HeaderText(rows))
+  RefreshTree(categories)
   RefreshRecent()
   RefreshDetail()
 end
@@ -305,57 +447,106 @@ end
 -- Layout
 -------------------------------------------------------------------------------
 
-local function Panel(x, width)
-  local f = CreateFrame("Frame", nil, page)
-  f:SetPoint("TOPLEFT", x, PANEL_TOP)
-  f:SetSize(width, PANEL_HEIGHT)
-  local bg = f:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(1, 1, 1, 0.03)
-  return f
-end
-
+-- The title bar: the name box, the gold Search button, then the recent searches
 local function BuildSearchBar(w)
-  page.box = w.MakeEdit(page, 300)
-  page.box:SetPoint("TOPLEFT", 14, SEARCH_Y)
+  local bar = w.TitleBar(page, "Buy")
+  page.box = w.MakeEdit(bar, 260)
+  page.box:SetPoint("LEFT", bar.title, "RIGHT", 14, 0)
   page.box:SetScript("OnEnterPressed", function(self) Search(self:GetText()) end)
   w.SetPlaceholder(page.box, "Item name")
-  local go = w.MakeButton(page, "Search", 80)
+  local go = w.MakeButton(bar, "Search", 80, true)
   go:SetPoint("LEFT", page.box, "RIGHT", 6, 0)
   go:SetScript("OnClick", function() Search(page.box:GetText()) end)
-  page.header = w.MakeText(page, "GameFontHighlightSmall")
-  page.header:SetPoint("LEFT", go, "RIGHT", 12, 0)
-end
 
-local function BuildResults(w)
-  local r = Panel(0, RESULTS_WIDTH)
-  page.results = w.CreateList(r, RESULT_ROWS)
-  page.results:SetPoint("TOPLEFT", 0, -4)
-  page.results:SetSize(RESULTS_WIDTH, w.ListHeight(RESULT_ROWS))
-  page.results:SetColumns(RESULT_COLUMNS)
-  page.results.empty:SetWidth(RESULTS_WIDTH - 20)
-  page.results.onClick = function(entry) Select(entry.id) end
-
-  page.recentLabel = w.MakeText(r, "GameFontDisableSmall")
-  page.recentLabel:SetPoint("BOTTOMLEFT", 8, 8)
+  -- the recent searches, from the button to the page's right edge
+  local area = CreateFrame("Frame", nil, bar)
+  area:SetPoint("LEFT", go, "RIGHT", 14, 0)
+  area:SetPoint("RIGHT", -14, 0)
+  area:SetHeight(14)
+  page.recentArea = area
+  page.recentLabel = w.ColorText(area, "GameFontHighlightSmall", C.faint)
+  page.recentLabel:SetPoint("LEFT")
   page.recentLabel:SetText("Recent:")
   page.recent = {}
   local previous = page.recentLabel
   for i = 1, RECENT do
-    local button = CreateFrame("Button", nil, r)
+    local button = CreateFrame("Button", nil, area)
     button:SetHeight(14)
-    button:SetPoint("LEFT", previous, "RIGHT", 8, 0)
-    button.text = w.MakeText(button, "GameFontHighlightSmall")
+    button:SetPoint("LEFT", previous, "RIGHT", RECENT_GAP, 0)
+    button.text = w.ColorText(button, "GameFontHighlightSmall", C.muted)
     button.text:SetPoint("LEFT")
-    button:SetScript("OnClick", function(self) Search(self.text:GetText()) end)
+    button.text:SetWordWrap(false)
+    button:SetScript("OnClick", function(self) Search(self.search) end)
     page.recent[i] = button
     previous = button
   end
 end
 
+-- The left column: the game's categories, a top-level one opening onto its subcategories
+local function BuildTree(w)
+  local t = CreateFrame("Frame", nil, page)
+  t:SetPoint("TOPLEFT", 0, -w.TITLE_BAR_H)
+  t:SetPoint("BOTTOMLEFT")
+  t:SetWidth(TREE_W)
+  w.Edge(t, "RIGHT")
+  t.offset, t.data, t.rows = 0, {}, {}
+  for i = 1, TREE_ROWS do
+    local row = CreateFrame("Button", nil, t)
+    row:SetHeight(TREE_ROW_H)
+    row:SetPoint("TOPLEFT", 0, -TREE_TOP - (i - 1) * TREE_ROW_H)
+    row:SetPoint("RIGHT", -(w.SCROLLBAR_W + 1), 0)
+    row.fill = w.Fill(row, C.selected)
+    row.mark = row:CreateTexture(nil, "ARTWORK")
+    row.mark:SetPoint("TOPLEFT")
+    row.mark:SetPoint("BOTTOMLEFT")
+    row.mark:SetWidth(2)
+    w.SetColor(row.mark, C.accent)
+    w.Fill(row, C.hover, "HIGHLIGHT")
+    row.text = w.ColorText(row, "GameFontHighlightSmall", C.muted)
+    row.text:SetPoint("RIGHT", -6, 0)
+    row.text:SetWordWrap(false)
+    row.arrow = row:CreateTexture(nil, "ARTWORK")
+    row.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+    row.arrow:SetSize(10, 10)
+    row.arrow:SetPoint("LEFT", 5, 0)
+    row:SetScript("OnClick", function(self) PickCategory(self.entry.top, self.entry.sub) end)
+    t.rows[i] = row
+  end
+  function t.Refresh() RefreshTree(View.Categories()) end
+  t.scrollBar = w.CreateScrollBar(t, TREE_TOP)
+  t.scrollBar:ClearAllPoints()   -- inside the column, right of the rows
+  t.scrollBar:SetPoint("TOPRIGHT", -1, -TREE_TOP)
+  t.scrollBar:SetPoint("BOTTOMRIGHT", -1, 0)
+  t:EnableMouseWheel(true)
+  t:SetScript("OnMouseWheel", function(self, delta)
+    self.offset = math.max(0, math.min(#self.data - TREE_ROWS, self.offset - delta * 3))
+    self:Refresh()
+  end)
+  page.tree = t
+end
+
+-- The middle column: what the search found, under its title
+local function BuildResults(w)
+  local m = CreateFrame("Frame", nil, page)
+  m:SetWidth(RESULTS_W)
+  w.Edge(m, "RIGHT")
+  page.middle = m
+  PlaceResults(TREE_W)
+  page.header = w.PanelTitle(m)
+  page.header:SetPoint("TOPLEFT", 12, -9)
+  page.header:SetPoint("RIGHT", -8, 0)
+  page.results = w.CreateList(m, RESULT_ROWS)
+  page.results:SetPoint("TOPLEFT", 0, -COLUMN_TITLE_H)
+  page.results:SetSize(RESULTS_W - w.SCROLLBAR_W - 1, w.ListHeight(RESULT_ROWS))
+  page.results:SetColumns(RESULT_COLUMNS)
+  page.results.empty:SetWidth(RESULTS_W - 20)
+  page.results.onClick = function(entry) Select(entry.id) end
+end
+
+-- Buy N at most X each, and what that buys
 local function BuildBuyLine(w, d)
-  local label = w.MakeText(d, "GameFontNormalSmall")
-  label:SetPoint("BOTTOMLEFT", 8, 54)
+  local label = w.ColorText(d, "GameFontHighlightSmall", C.muted)
+  label:SetPoint("TOPLEFT", 12, -16)
   label:SetText("Buy")
   page.n = w.MakeEdit(d, 50)
   page.n:SetNumeric(true)
@@ -368,7 +559,7 @@ local function BuildBuyLine(w, d)
     end
   end)
   page.n:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  local atMost = w.MakeText(d, "GameFontNormalSmall")
+  local atMost = w.ColorText(d, "GameFontHighlightSmall", C.muted)
   atMost:SetPoint("LEFT", page.n, "RIGHT", 8, 0)
   atMost:SetText("at most")
   page.max = w.MakeEdit(d, 80)
@@ -387,24 +578,26 @@ local function BuildBuyLine(w, d)
     RefreshDetail()
   end)
   page.max:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  local each = w.MakeText(d, "GameFontNormalSmall")
+  local each = w.ColorText(d, "GameFontHighlightSmall", C.muted)
   each:SetPoint("LEFT", page.max, "RIGHT", 6, 0)
   each:SetText("each")
   page.plan = w.MakeText(d, "GameFontHighlightSmall")
-  page.plan:SetPoint("LEFT", each, "RIGHT", 10, 0)
-  page.plan:SetPoint("RIGHT", -8, 0)
+  page.plan:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -12)
+  page.plan:SetPoint("RIGHT", -12, 0)
+  page.plan:SetWordWrap(false)
 end
 
+-- The gold Buy, then Watch and Add to Shopping beside it
 local function BuildButtons(w, d)
-  page.buy = w.MakeButton(d, "Buy", 80)
-  page.buy:SetPoint("BOTTOMLEFT", 8, 12)
+  page.buy = w.MakeButton(d, "Buy", 80, true)
+  page.buy:SetPoint("BOTTOMLEFT", 12, 12)
   page.buy:SetScript("OnClick", function() View.Buy(selected, maxEach, shown.n) end)
   page.buy:SetMotionScriptsWhileDisabled(true)
   page.buy:SetScript("OnEnter", function(self)
     w.ShowTip(self, "Buy", "Buys the cheapest units at or under Max each. The game quotes the price and you confirm; a quote over Max each cancels. Gear buys one auction a press. Listings older than two minutes are searched again first.")
   end)
   page.buy:SetScript("OnLeave", w.HideTip)
-  page.watch = w.MakeButton(d, "Add to watchlist", 110)
+  page.watch = w.MakeButton(d, "Watch", 96)
   page.watch:SetPoint("LEFT", page.buy, "RIGHT", 6, 0)
   page.watch:SetScript("OnClick", function()
     if ns.IsWatched(selected) then ns.Unwatch(selected) else ns.Watch(selected) end   -- both redraw
@@ -416,49 +609,57 @@ local function BuildButtons(w, d)
     w.ShowTip(self, "Add to Shopping", "Keeps what you have plus N, restocked from the auction house. An item with a keep rule already keeps it.")
   end)
   shop:SetScript("OnLeave", w.HideTip)
-  local note = w.MakeText(d, "GameFontDisableSmall")
-  note:SetPoint("LEFT", shop, "RIGHT", 8, 0)
-  note:SetPoint("RIGHT", -8, 0)
-  note:SetText("The game confirms the price before you pay.")
 end
 
+-- The right column: the picked item's title line, its listings, and the Buy block at the bottom
 local function BuildDetail(w)
-  local r = Panel(DETAIL_X, DETAIL_WIDTH)
+  local r = CreateFrame("Frame", nil, page)
+  r:SetPoint("TOPLEFT", page.middle, "TOPRIGHT")
+  r:SetPoint("BOTTOMRIGHT")
   page.pick = w.MakeText(r, "GameFontDisable", "CENTER")
-  page.pick:SetPoint("TOPLEFT", 0, -PANEL_HEIGHT * 0.4)
-  page.pick:SetPoint("RIGHT")
+  page.pick:SetPoint("LEFT", 12, 0)
+  page.pick:SetPoint("RIGHT", -12, 0)
   page.pick:SetText("Pick a result to see its live listings.")
 
   local d = CreateFrame("Frame", nil, r)
   d:SetAllPoints()
   page.detail = d
-  page.title = w.MakeText(d, "GameFontNormal")
-  page.title:SetPoint("TOPLEFT", 8, -8)
+  page.title = w.MakeText(d, "GameFontHighlightSmall")
+  page.title:SetPoint("TOPLEFT", 12, -9)
   page.title:SetPoint("RIGHT", -8, 0)
   page.title:SetWordWrap(false)
   page.listings = w.CreateList(d, LISTING_ROWS)
-  page.listings:SetPoint("TOPLEFT", 0, LISTINGS_TOP)
-  page.listings:SetSize(DETAIL_WIDTH, w.ListHeight(LISTING_ROWS))
+  page.listings:SetPoint("TOPLEFT", 0, -COLUMN_TITLE_H)
+  page.listings:SetPoint("RIGHT", -w.SCROLLBAR_W, 0)
+  page.listings:SetHeight(w.ListHeight(LISTING_ROWS))
   page.listings:SetColumns(LISTING_COLUMNS)
-  page.listings.empty:SetWidth(DETAIL_WIDTH - 20)
+  page.listings.empty:SetWidth(RESULTS_W - 20)
   page.listings.onClick = function(entry)
     maxEach, maxEdited = entry.price, true
     page.max:ClearFocus()
     RefreshDetail()
   end
-  page.hint = w.MakeText(d, "GameFontDisableSmall")
-  page.hint:SetPoint("TOPLEFT", 8, LISTINGS_TOP - 2 - w.ListHeight(LISTING_ROWS))
-  BuildBuyLine(w, d)
-  BuildButtons(w, d)
+  page.hint = w.ColorText(d, "GameFontHighlightSmall", C.faint)
+  page.hint:SetPoint("TOPLEFT", page.listings, "BOTTOMLEFT", 12, -4)
+
+  local block = CreateFrame("Frame", nil, d)
+  block:SetPoint("BOTTOMLEFT")
+  block:SetPoint("BOTTOMRIGHT")
+  block:SetHeight(BUY_BLOCK_H)
+  w.Fill(block, C.bar)
+  w.Edge(block, "TOP")
+  BuildBuyLine(w, block)
+  BuildButtons(w, block)
 end
 
 function View.Build(parent)
   local w = ns.widgets
   page = CreateFrame("Frame", nil, parent)
-  page:SetPoint("TOPLEFT", 0, -w.CONTENT_DROP)
+  page:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
   page:SetPoint("BOTTOMRIGHT")
   page.Refresh = View.Refresh
   BuildSearchBar(w)
+  BuildTree(w)
   BuildResults(w)
   BuildDetail(w)
 

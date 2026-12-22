@@ -468,7 +468,7 @@ function V.Build(parent, layout)
     self.picker:SetText(profession .. " v")
     self.status:SetText(V.StatusText(profession, ns.Professions.Rank(profession), known, ns.R().lastFull))
     for i, button in ipairs(self.modeButtons) do
-      if V.MODES[i].key == self.mode then button:LockHighlight() else button:UnlockHighlight() end
+      button:SetSelected(V.MODES[i].key == self.mode)
     end
 
     local mode = self.mode
@@ -481,7 +481,7 @@ function V.Build(parent, layout)
       data[i] = {
         id = recipe.product, evaluation = evaluation, cells = V.Cells(evaluation, mode), sort = V.SortValues(evaluation, mode),
         suffixes = V.Suffixes(evaluation), cellTips = V.CellTips(evaluation),
-        dim = evaluation.market.level == Crafting.THIN, highlight = recipe.product == self.selected,
+        dim = evaluation.market.level == Crafting.THIN, selected = recipe.product == self.selected,
       }
       if recipe.product == self.selected then selected = evaluation end
     end
@@ -490,7 +490,7 @@ function V.Build(parent, layout)
     if not selected and data[1] then
       selected = data[1].evaluation
       self.selected = selected.recipe.product
-      data[1].highlight = true
+      data[1].selected = true
     end
 
     local empty = "No recipe matches."

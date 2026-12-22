@@ -25,6 +25,7 @@ read_globals = {
   "C_AuctionHouse", "C_Container", "C_Item", "C_Timer", "C_TradeSkillUI", "C_UnitAuras",
   "Enum", "ItemLocation", "SOUNDKIT", "TooltipDataProcessor", "ChatFrameUtil",
   "Settings",               -- Esc > Options > AddOns registers the Settings page
+  "AuctionCategories",      -- the game's auction house categories, for the Buy page's tree
   -- Functions
   "CreateFrame", "GetBindingKey", "GetBuildInfo", "GetItemInfo", "GetMoney", "GetNormalizedRealmName", "GetRealmName",
   "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo", "GetSpellInfo",

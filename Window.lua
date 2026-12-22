@@ -9,8 +9,10 @@ ns.Window = Win
 local WIDTH, HEIGHT, HEADER_H, FOOTER_H, RAIL_W = 1000, 620, 40, 25, 170
 local GROUP_H, ENTRY_H = 22, 24
 -- The pages were laid out under the old Market tab's tabs and status line, ending about this
--- far down, so they sit this much higher in the window and start right under its header
+-- far down, so they sit this much higher in the window and start right under its header.
+-- A redrawn page fills the page area instead, starting PAGE_TOP down the frame it is built on.
 local PAGE_SHIFT = 46
+Win.PAGE_TOP = PAGE_SHIFT
 local RED = { 0.878, 0.376, 0.353, 1 }   -- the Shopping badge: items short
 
 -- The game's window, remembered once picked: MarketWallDB.ahWindow is GAME, or nil for ours
@@ -19,9 +21,9 @@ local GAME = "blizzard"
 -- The rail, top to bottom: each group's title and its pages by ui.Show key. Settings sits at
 -- the bottom, over the switch to the game's window.
 Win.RAIL = {
-  { title = "Find", pages = { { key = "watch", label = "Watchlist" }, { key = "snipes", label = "Snipes" }, { key = "dips", label = "Dips" }, { key = "bait", label = "Bait" } } },
   { title = "Buy", pages = { { key = "buy", label = "Search" }, { key = "shopping", label = "Shopping" } } },
   { title = "Sell", pages = { { key = "sell", label = "Sell" }, { key = "disenchant", label = "Disenchant" } } },
+  { title = "Find", pages = { { key = "watch", label = "Watchlist" }, { key = "snipes", label = "Snipes" }, { key = "dips", label = "Dips" }, { key = "bait", label = "Bait" } } },
   { title = "Make", pages = { { key = "crafting", label = "Crafting" } } },
 }
 Win.RAIL_BOTTOM = { key = "settings", label = "Settings" }
@@ -174,39 +176,30 @@ end)
 -------------------------------------------------------------------------------
 -- Building it
 -------------------------------------------------------------------------------
-local P = ns.SettingsPage
+local w = ns.widgets
 
 local function SavePosition(f)
   local point, _, relativePoint, x, y = f:GetPoint()
   MarketWallDB.windowPos = { point, relativePoint, x, y }
 end
 
--- A flat button; fill is its background while enabled, and it greys out while disabled
-local function HeaderButton(parent, text, width, fill, font)
-  local button = CreateFrame("Button", nil, parent)
-  button:SetSize(width, 22)
-  local background = P.Fill(button, fill)
-  P.Border(button, C.border)
-  P.Fill(button, C.hover, "HIGHLIGHT")
-  button:SetNormalFontObject(font)
-  button:SetDisabledFontObject("GameFontDisableSmall")
-  button:SetText(text)
+-- A kit button whose tip shows while it is disabled too, as the Full scan cooldown's does
+local function HeaderButton(parent, text, width, primary)
+  local button = w.MakeButton(parent, text, width, primary)
   button:SetMotionScriptsWhileDisabled(true)
-  button:SetScript("OnEnable", function() P.SetColor(background, fill) end)
-  button:SetScript("OnDisable", function() P.SetColor(background, C.line) end)
   return button
 end
 
 local function BuildScanButtons(header)
-  local w, ui = ns.widgets, ns.ui
-  ui.fullButton = HeaderButton(header, "Full scan", 116, C.accent, "GameFontBlackSmall")
+  local ui = ns.ui
+  ui.fullButton = HeaderButton(header, "Full scan", 116, true)
   ui.fullButton:SetPoint("RIGHT", header.gold, "LEFT", -16, 0)
   ui.fullButton:SetScript("OnClick", function() ns.StartFullScan() end)
   ui.fullButton:SetScript("OnEnter", function(self)
     w.ShowTip(self, "Full scan", "Records the wall price of every item and looks for snipes and dips. The game allows one every 15 minutes.", "Last full scan: " .. ns.Ago(ns.R().lastFull))
   end)
   ui.fullButton:SetScript("OnLeave", w.HideTip)
-  ui.scanButton = HeaderButton(header, "Scan watchlist", 100, C.line, "GameFontHighlightSmall")
+  ui.scanButton = HeaderButton(header, "Scan watchlist", 100)
   ui.scanButton:SetPoint("RIGHT", ui.fullButton, "LEFT", -6, 0)
   ui.scanButton:SetScript("OnClick", function() ns.StartWatchScan() end)
   ui.scanButton:SetScript("OnEnter", function(self)
@@ -221,12 +214,12 @@ local function BuildHeader(f)
   header:SetPoint("TOPLEFT")
   header:SetPoint("TOPRIGHT")
   header:SetHeight(HEADER_H)
-  P.Fill(header, C.rail)
+  w.Fill(header, C.rail)
   local line = header:CreateTexture(nil, "BORDER")
   line:SetPoint("BOTTOMLEFT")
   line:SetPoint("BOTTOMRIGHT")
   line:SetHeight(1)
-  P.SetColor(line, C.line)
+  w.SetColor(line, C.line)
   header:EnableMouse(true)
   header:RegisterForDrag("LeftButton")
   header:SetScript("OnDragStart", function() f:StartMoving() end)
@@ -235,21 +228,21 @@ local function BuildHeader(f)
     SavePosition(f)
   end)
 
-  local title = P.Text(header, "GameFontNormal", C.accent)
+  local title = w.ColorText(header, "GameFontNormal", C.accent)
   title:SetPoint("LEFT", 12, 0)
   title:SetText("MarketWall")
   local close = CreateFrame("Button", nil, header)
   close:SetSize(24, 24)
   close:SetPoint("RIGHT", -8, 0)
-  close.text = P.Text(close, "GameFontNormalLarge", C.muted, "CENTER")
+  close.text = w.ColorText(close, "GameFontNormalLarge", C.muted, "CENTER")
   close.text:SetPoint("CENTER")
   close.text:SetText("×")
-  P.Fill(close, C.hover, "HIGHLIGHT")
+  w.Fill(close, C.hover, "HIGHLIGHT")
   close:SetScript("OnClick", function() f:Hide() end)
-  header.gold = P.Text(header, "GameFontHighlightSmall", C.muted, "RIGHT")
+  header.gold = w.ColorText(header, "GameFontHighlightSmall", C.muted, "RIGHT")
   header.gold:SetPoint("RIGHT", close, "LEFT", -12, 0)
   BuildScanButtons(header)
-  header.note = P.Text(header, "GameFontHighlightSmall", C.muted)
+  header.note = w.ColorText(header, "GameFontHighlightSmall", C.muted)
   header.note:SetPoint("LEFT", title, "RIGHT", 12, 0)
   header.note:SetPoint("RIGHT", ns.ui.scanButton, "LEFT", -12, 0)
   header.note:SetWordWrap(false)
@@ -260,8 +253,8 @@ local function Badge(entry, fill, textColor)
   local badge = CreateFrame("Frame", nil, entry)
   badge:SetHeight(14)
   badge:SetPoint("RIGHT", -10, 0)
-  P.Fill(badge, fill)
-  badge.text = P.Text(badge, "GameFontHighlightSmall", textColor, "CENTER")
+  w.Fill(badge, fill)
+  badge.text = w.ColorText(badge, "GameFontHighlightSmall", textColor, "CENTER")
   badge.text:SetPoint("CENTER")
   function badge:SetCount(n)
     self.text:SetText(n)
@@ -279,14 +272,14 @@ local function RailEntry(rail, label, y, onClick)
   local point = y >= 0 and "TOP" or "BOTTOM"
   entry:SetPoint(point .. "LEFT", 0, -y)
   entry:SetPoint(point .. "RIGHT", -1, -y)
-  P.Fill(entry, C.hover, "HIGHLIGHT")
-  entry.on = P.Fill(entry, C.selected)
+  w.Fill(entry, C.hover, "HIGHLIGHT")
+  entry.on = w.Fill(entry, C.selected)
   entry.mark = entry:CreateTexture(nil, "ARTWORK")
   entry.mark:SetPoint("TOPLEFT")
   entry.mark:SetPoint("BOTTOMLEFT")
   entry.mark:SetWidth(2)
-  P.SetColor(entry.mark, C.accent)
-  entry.text = P.Text(entry, "GameFontHighlightSmall", C.muted)
+  w.SetColor(entry.mark, C.accent)
+  entry.text = w.ColorText(entry, "GameFontHighlightSmall", C.muted)
   entry.text:SetPoint("LEFT", 12, 0)
   entry.text:SetText(label)
   entry:SetScript("OnClick", onClick)
@@ -299,19 +292,19 @@ local function BuildRail(f)
   rail:SetPoint("TOPLEFT", 0, -HEADER_H)
   rail:SetPoint("BOTTOMLEFT", 0, FOOTER_H)
   rail:SetWidth(RAIL_W)
-  P.Fill(rail, C.rail)
+  w.Fill(rail, C.rail)
   local edge = rail:CreateTexture(nil, "BORDER")
   edge:SetPoint("TOPRIGHT")
   edge:SetPoint("BOTTOMRIGHT")
   edge:SetWidth(1)
-  P.SetColor(edge, C.line)
+  w.SetColor(edge, C.line)
 
   local entries, y = {}, 4
   local function Add(page, at)
     entries[page.key] = RailEntry(rail, page.label, at, function() ui.Show(page.key) end)
   end
   for _, group in ipairs(Win.RAIL) do
-    local title = P.Text(rail, "GameFontDisableSmall", C.faint)
+    local title = w.ColorText(rail, "GameFontDisableSmall", C.faint)
     title:SetPoint("TOPLEFT", 12, -y - 8)
     title:SetText(group.title:upper())
     y = y + GROUP_H
@@ -321,13 +314,13 @@ local function BuildRail(f)
     end
   end
   local game = RailEntry(rail, "|TInterface\\Buttons\\UI-SpellbookIcon-PrevPage-Up:14:14|t Blizzard AH", -4, Win.ShowGame)
-  P.SetColor(game.text, C.faint)
+  w.SetColor(game.text, C.faint)
   Add(Win.RAIL_BOTTOM, -4 - ENTRY_H)
   local divider = rail:CreateTexture(nil, "BORDER")
   divider:SetPoint("BOTTOMLEFT", 0, 4 + 2 * ENTRY_H)
   divider:SetPoint("BOTTOMRIGHT", -1, 4 + 2 * ENTRY_H)
   divider:SetHeight(1)
-  P.SetColor(divider, C.line)
+  w.SetColor(divider, C.line)
 
   entries.snipes.badge = Badge(entries.snipes, C.accent, C.rail)
   entries.shopping.badge = Badge(entries.shopping, RED, C.text)
@@ -341,12 +334,12 @@ local function BuildFooter(f)
   footer:SetPoint("BOTTOMLEFT")
   footer:SetPoint("BOTTOMRIGHT")
   footer:SetHeight(FOOTER_H)
-  P.Fill(footer, C.rail)
+  w.Fill(footer, C.rail)
   local line = footer:CreateTexture(nil, "BORDER")
   line:SetPoint("TOPLEFT")
   line:SetPoint("TOPRIGHT")
   line:SetHeight(1)
-  P.SetColor(line, C.line)
+  w.SetColor(line, C.line)
   ui.bar = CreateFrame("StatusBar", nil, footer)
   ui.bar:SetPoint("LEFT", 6, 0)
   ui.bar:SetPoint("RIGHT", -6, 0)
@@ -378,8 +371,8 @@ function Win.Build()
   f:EnableMouse(true)
   f:Hide()
   table.insert(UISpecialFrames, "MarketWallFrame")   -- Escape closes it, and with it the auction house
-  P.Fill(f, C.page)
-  P.Border(f, C.border)
+  w.Fill(f, C.page)
+  w.Border(f, C.border)
   f.header = BuildHeader(f)
   f.rail = BuildRail(f)
   BuildFooter(f)
@@ -402,7 +395,7 @@ function Win.Select(view)
     local on = key == selected
     entry.on:SetShown(on)
     entry.mark:SetShown(on)
-    P.SetColor(entry.text, on and C.text or C.muted)
+    w.SetColor(entry.text, on and C.text or C.muted)
   end
 end
 
