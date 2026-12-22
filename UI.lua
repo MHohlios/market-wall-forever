@@ -25,7 +25,7 @@ ns.FLAT = {
   hover = { 1, 1, 1, 0.045 },
   accent = { 1, 0.761, 0.302, 1 },       -- gold: selection, changed values, a switch that is on
   selected = { 1, 0.761, 0.302, 0.10 },
-  highlight = { 0.373, 0.827, 0.373, 0.08 },   -- green: the rows an action takes, such as the levels Buy buys
+  buy = { 0.373, 0.827, 0.373, 0.08 },   -- green: the listing levels Buy buys
   text = { 0.933, 0.933, 1, 1 },
   muted = { 0.620, 0.651, 0.722, 1 },    -- rail entries, options not chosen
   dim = { 0.533, 0.565, 0.627, 1 },      -- descriptions, sub lines, column titles
@@ -80,7 +80,9 @@ local function ColorText(parent, font, color, justify)
   return text
 end
 
--- A flat button. primary makes it the gold one, for a page's main action. Greys out while disabled.
+-- A flat button. primary makes it the gold one, for a page's main action. Greys out while
+-- disabled. button:SetSelected(on) marks the one chosen in a row of choices, gold-tinted with
+-- gold text as the rail's selected page is.
 local function MakeButton(parent, text, width, primary)
   local fill, edge = primary and C.accent or C.line, primary and C.accent or C.border
   local button = CreateFrame("Button", nil, parent)
@@ -99,6 +101,11 @@ local function MakeButton(parent, text, width, primary)
     SetColor(background, C.line)
     self:SetBorderColor(C.border)
   end)
+  function button.SetSelected(self, on)
+    SetColor(background, on and C.selected or fill)
+    self:SetBorderColor(on and C.accent or edge)
+    self:SetNormalFontObject(on and "GameFontNormalSmall" or (primary and "GameFontBlackSmall" or "GameFontHighlightSmall"))
+  end
   return button
 end
 
@@ -144,11 +151,10 @@ local function MakeToggle(parent, onToggle)
 end
 
 -- Small gold capitals over a panel. title:SetTitle(text) capitalises plain text.
-local function PanelTitle(parent, text)
+local function PanelTitle(parent)
   local title = ColorText(parent, "GameFontNormalSmall", C.accent)
   title:SetWordWrap(false)
   function title.SetTitle(self, to) self:SetText(to:upper()) end
-  if text then title:SetTitle(text) end
   return title
 end
 
@@ -496,15 +502,17 @@ local function ColumnColor(col, text)
   return text
 end
 
--- A thin scrollbar just outside a list's right edge, so it never covers the last column; a list
--- needs SCROLLBAR_W of room to its right. Shown only while there are more rows than fit.
--- Dragging it sets the list's offset; the mouse wheel still scrolls too.
+-- A thin scrollbar just outside a list's right edge, top below the list's top (22, under its
+-- column titles, by default), so it never covers the last column; a list needs SCROLLBAR_W of
+-- room to its right. Dragging it sets list.offset and calls list:Refresh(); the mouse wheel
+-- still scrolls too. The list calls bar:Sync(offset, maxOffset) as it redraws, and the bar
+-- shows only while there is more to scroll.
 local SCROLLBAR_W = 8
-local function CreateScrollBar(list)
+local function CreateScrollBar(list, top)
   local bar = CreateFrame("Slider", nil, list)
   bar:SetOrientation("VERTICAL")
   bar:SetWidth(SCROLLBAR_W)
-  bar:SetPoint("TOPLEFT", list, "TOPRIGHT", 0, -22)
+  bar:SetPoint("TOPLEFT", list, "TOPRIGHT", 0, -(top or 22))
   bar:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT")
   bar:SetValueStep(1)
   bar:SetObeyStepOnDrag(true)
@@ -521,6 +529,15 @@ local function CreateScrollBar(list)
       list:Refresh()
     end
   end)
+  function bar.Sync(self, offset, maxOffset)
+    self:SetShown(maxOffset > 0)
+    if maxOffset <= 0 then return end
+    -- a shrinking range clamps the bar's old value; that must not move the list
+    list.syncingBar = true
+    self:SetMinMaxValues(0, maxOffset)
+    self:SetValue(offset)
+    list.syncingBar = false
+  end
   bar:Hide()
   return bar
 end
@@ -717,7 +734,8 @@ local function CreateList(parent, rows)
         row:SetAlpha(entry.dim and 0.45 or 1)
         row.bar:SetShown(entry.bar ~= nil)
         if entry.bar then row.bar:SetWidth(math.max(1, entry.bar * self:GetWidth())) end
-        SetColor(row.bg, (entry.highlight and C.selected) or entry.tint or CLEAR)
+        -- entry.selected paints the row gold, entry.buyLevel green, entry.tint any colour
+        SetColor(row.bg, (entry.selected and C.selected) or (entry.buyLevel and C.buy) or entry.tint or CLEAR)
         row:Show()
       else
         row:Hide()
@@ -730,14 +748,7 @@ local function CreateList(parent, rows)
     -- a list longer than it shows says which rows are on screen, "1–16 of 105", and scrolls
     local scrolls = #data > size
     self.count:SetText(scrolls and string.format("%d–%d of %d", self.offset + 1, self.offset + size, #data) or "")
-    self.scrollBar:SetShown(scrolls)
-    if scrolls then
-      -- a shrinking range clamps the bar's old value; that must not move the list
-      self.syncingBar = true
-      self.scrollBar:SetMinMaxValues(0, #data - size)
-      self.scrollBar:SetValue(self.offset)
-      self.syncingBar = false
-    end
+    self.scrollBar:Sync(self.offset, #data - size)
   end
   return list
 end
@@ -817,7 +828,7 @@ local function WatchData()
     local name = ns.Name(id)
     local days = ns.DaysOfData(id)
     data[#data + 1] = {
-      id = id, status = status, name = name, highlight = (status == "buy"), dim = stale,
+      id = id, status = status, name = name, tint = status == "buy" and C.selected or nil, dim = stale,
       cells = { ns.ColorName(id), cur.w, cur.m, range, entry.buy, entry.sell, under, statusText },
       sort = { name, cur.w, cur.m, stats.n > 0 and stats.p25 or nil, entry.buy, entry.sell, cur.under, -STATUS_ORDER[status] },
       suffixes = { ns.DataSuffix(days) }, itemTip = ns.LowDataTip(days),
@@ -1047,7 +1058,8 @@ ns.widgets = {
   MakeDropdown = MakeDropdown, SetPlaceholder = SetPlaceholder, ListHeight = function(rows) return 22 + rows * ROW_H end,
   CONTENT_DROP = CONTENT_DROP,
   SetColor = SetColor, Fill = Fill, Border = Border, Edge = Edge, ColorText = ColorText, MakeToggle = MakeToggle,
-  PanelTitle = PanelTitle, TitleBar = TitleBar, TITLE_BAR_H = TITLE_BAR_H, ROW_H = ROW_H, SCROLLBAR_W = SCROLLBAR_W,
+  PanelTitle = PanelTitle, TitleBar = TitleBar, TITLE_BAR_H = TITLE_BAR_H, SCROLLBAR_W = SCROLLBAR_W,
+  CreateScrollBar = CreateScrollBar,
 }
 
 -------------------------------------------------------------------------------

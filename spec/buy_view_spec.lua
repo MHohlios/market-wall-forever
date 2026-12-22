@@ -314,6 +314,8 @@ describe("the Buy tab", function()
     it("shows only the top-level categories at first", function()
       assert.same({ "Weapons", "Trade Goods" }, Names({}))
       assert.is_nil(V.Picked(categories, {}))
+      local rows = V.TreeRows(categories, {})
+      assert.same({ false, true }, { rows[1].expands, rows[2].expands })   -- only Trade Goods gets an arrow
     end)
 
     it("leaves out the WoW Token category, which the game never browses", function()

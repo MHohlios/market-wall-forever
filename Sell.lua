@@ -293,7 +293,7 @@ local function RefreshAuctions(id)
   local yours
   for i, row in ipairs(rows) do
     if price and row.price >= price then
-      row.highlight, yours = true, i
+      row.selected, yours = true, i
       break
     end
   end

@@ -56,7 +56,7 @@ local function Entry(plan)
   end
   local notListed = plan.status == "notlisted"
   return {
-    id = plan.key, plan = plan, tint = plan.next and C.selected or nil,
+    id = plan.key, plan = plan, selected = plan.next,
     cells = {
       ns.ColorName(plan.key),
       "",   -- Keep, Restock and Max each are controls over the row

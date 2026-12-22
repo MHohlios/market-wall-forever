@@ -18,7 +18,8 @@ local QUALITIES = { "PoorQuality", "CommonQuality", "UncommonQuality", "RareQual
 -- The page fills the window's page area, 830 x 555: the title bar, then the category tree,
 -- the results and the picked item's column side by side
 local TREE_W, RESULTS_W = 170, 330
-local TREE_ROW_H, TREE_ROWS, TREE_INDENT = 18, 28, 14
+local TREE_TOP, TREE_ROW_H, TREE_ROWS, TREE_TEXT_X, TREE_INDENT = 6, 18, 28, 18, 14
+local RECENT_GAP = 8
 local COLUMN_TITLE_H, BUY_BLOCK_H = 24, 92
 local RESULT_ROWS, LISTING_ROWS = 22, 18
 
@@ -128,9 +129,9 @@ function View.Categories()
 end
 
 -- A click in the tree on a top-level category (sub nil) or on one of its subcategories. state:
--- { top, sub, open }, indexes into the list: the picked category and the open top-level one.
--- One opens at a time, as in the game's list. Picking the picked one again steps back: a
--- subcategory to its parent, a top-level one to no category, closed.
+-- { top, sub }, indexes into the list of the picked category. The picked top-level category is
+-- the open one, so one opens at a time, as in the game's list. Picking the picked one again
+-- steps back: a subcategory to its parent, a top-level one to no category, closed.
 function View.Pick(state, top, sub)
   if sub then
     if state.top == top and state.sub == sub then
@@ -139,22 +140,23 @@ function View.Pick(state, top, sub)
       state.top, state.sub = top, sub
     end
   elseif state.top == top and not state.sub then
-    state.top, state.open = nil, nil
+    state.top = nil
   else
-    state.top, state.sub, state.open = top, nil, top
+    state.top, state.sub = top, nil
   end
 end
 
 -- The tree's rows, top to bottom: every top-level category, with the open one's subcategories
--- under it. { name, top, sub, depth, open, selected }. The WoW Token category is left out: the
--- game never browses it, but opens its token frame instead.
+-- under it. { name, top, sub, depth, expands, open, selected }. The WoW Token category is left
+-- out: the game never browses it, but opens its token frame instead.
 function View.TreeRows(categories, state)
   local rows = {}
   for i, category in ipairs(categories) do
     local isToken = category.flags and category.flags.WOW_TOKEN_FLAG
-    local open = state.open == i and category.subCategories ~= nil
+    local expands = category.subCategories ~= nil
+    local open = state.top == i and expands
     if not isToken then
-      rows[#rows + 1] = { name = category.name, top = i, depth = 0, open = open, selected = state.top == i and not state.sub }
+      rows[#rows + 1] = { name = category.name, top = i, depth = 0, expands = expands, open = open, selected = state.top == i and not state.sub }
     end
     if open then
       for j, sub in ipairs(category.subCategories) do
@@ -309,7 +311,7 @@ end
 
 local function RefreshListings(key, held, plan)
   local rows = P.ListingRows(held and held.ladder, PV.LiveWall(key), ns.R().bait[key])
-  for i = 1, plan.levels do rows[i].tint = C.highlight end
+  for i = 1, plan.levels do rows[i].buyLevel = true end
   local more = #rows - LISTING_ROWS
   for i = #rows, LISTING_ROWS + 1, -1 do rows[i] = nil end
   if more > 0 then
@@ -374,26 +376,40 @@ local function RefreshTree(categories)
     row.entry = entry
     row:SetShown(entry ~= nil)
     if entry then
-      row.text:SetPoint("LEFT", 12 + entry.depth * TREE_INDENT, 0)
+      local color = (entry.selected or entry.open) and C.text or C.muted
+      row.text:SetPoint("LEFT", TREE_TEXT_X + entry.depth * TREE_INDENT, 0)
       row.text:SetText(entry.name)
-      ns.widgets.SetColor(row.text, (entry.selected or entry.open) and C.text or C.muted)
+      ns.widgets.SetColor(row.text, color)
+      -- ▾ on an open top-level category, ▸ on a closed one: the down arrow turned a quarter
+      row.arrow:SetShown(entry.expands == true)
+      row.arrow:SetRotation(entry.open and 0 or math.pi / 2)
+      row.arrow:SetVertexColor(color[1], color[2], color[3])
       row.fill:SetShown(entry.selected)
       row.mark:SetShown(entry.selected)
     end
   end
+  t.scrollBar:Sync(t.offset, #t.data - TREE_ROWS)
 end
 
+-- The recent searches, left to right in what the title bar has left; a name that doesn't fit
+-- ends in an ellipsis, and those after it hide
 local function RefreshRecent()
   local recent = ns.R().buySearches
+  page.recentLabel:SetShown(#recent > 0)
+  local room = page.recentArea:GetWidth() - page.recentLabel:GetStringWidth()
   for i, button in ipairs(page.recent) do
     local text = recent[i]
-    button:SetShown(text ~= nil)
-    if text then
-      button.text:SetText(text)
-      button:SetWidth(button.text:GetStringWidth() + 4)
+    room = room - RECENT_GAP
+    button:SetShown(text ~= nil and room > 0)
+    if text and room > 0 then
+      button.search = text
+      button.text:SetWidth(room)
+      ns.widgets.FitText(button.text, text, "")
+      local width = math.min(button.text:GetStringWidth(), room)
+      button:SetWidth(width)
+      room = room - width
     end
   end
-  page.recentLabel:SetShown(#recent > 0)
 end
 
 function View.Refresh()
@@ -406,7 +422,7 @@ function View.Refresh()
   for _, row in ipairs(rows) do
     entries[#entries + 1] = {
       id = row.key,
-      tint = row.key == selected and C.selected or nil,
+      selected = row.key == selected,
       cells = { ns.ColorName(row.key), row.cheapest, View.WallCell(row.key), tostring(row.listed) },
     }
   end
@@ -442,18 +458,25 @@ local function BuildSearchBar(w)
   go:SetPoint("LEFT", page.box, "RIGHT", 6, 0)
   go:SetScript("OnClick", function() Search(page.box:GetText()) end)
 
-  page.recentLabel = w.ColorText(bar, "GameFontHighlightSmall", C.faint)
-  page.recentLabel:SetPoint("LEFT", go, "RIGHT", 14, 0)
+  -- the recent searches, from the button to the page's right edge
+  local area = CreateFrame("Frame", nil, bar)
+  area:SetPoint("LEFT", go, "RIGHT", 14, 0)
+  area:SetPoint("RIGHT", -14, 0)
+  area:SetHeight(14)
+  page.recentArea = area
+  page.recentLabel = w.ColorText(area, "GameFontHighlightSmall", C.faint)
+  page.recentLabel:SetPoint("LEFT")
   page.recentLabel:SetText("Recent:")
   page.recent = {}
   local previous = page.recentLabel
   for i = 1, RECENT do
-    local button = CreateFrame("Button", nil, bar)
+    local button = CreateFrame("Button", nil, area)
     button:SetHeight(14)
-    button:SetPoint("LEFT", previous, "RIGHT", 8, 0)
+    button:SetPoint("LEFT", previous, "RIGHT", RECENT_GAP, 0)
     button.text = w.ColorText(button, "GameFontHighlightSmall", C.muted)
     button.text:SetPoint("LEFT")
-    button:SetScript("OnClick", function(self) Search(self.text:GetText()) end)
+    button.text:SetWordWrap(false)
+    button:SetScript("OnClick", function(self) Search(self.search) end)
     page.recent[i] = button
     previous = button
   end
@@ -470,8 +493,8 @@ local function BuildTree(w)
   for i = 1, TREE_ROWS do
     local row = CreateFrame("Button", nil, t)
     row:SetHeight(TREE_ROW_H)
-    row:SetPoint("TOPLEFT", 0, -6 - (i - 1) * TREE_ROW_H)
-    row:SetPoint("RIGHT", -1, 0)
+    row:SetPoint("TOPLEFT", 0, -TREE_TOP - (i - 1) * TREE_ROW_H)
+    row:SetPoint("RIGHT", -(w.SCROLLBAR_W + 1), 0)
     row.fill = w.Fill(row, C.selected)
     row.mark = row:CreateTexture(nil, "ARTWORK")
     row.mark:SetPoint("TOPLEFT")
@@ -482,13 +505,22 @@ local function BuildTree(w)
     row.text = w.ColorText(row, "GameFontHighlightSmall", C.muted)
     row.text:SetPoint("RIGHT", -6, 0)
     row.text:SetWordWrap(false)
+    row.arrow = row:CreateTexture(nil, "ARTWORK")
+    row.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+    row.arrow:SetSize(10, 10)
+    row.arrow:SetPoint("LEFT", 5, 0)
     row:SetScript("OnClick", function(self) PickCategory(self.entry.top, self.entry.sub) end)
     t.rows[i] = row
   end
+  function t.Refresh() RefreshTree(View.Categories()) end
+  t.scrollBar = w.CreateScrollBar(t, TREE_TOP)
+  t.scrollBar:ClearAllPoints()   -- inside the column, right of the rows
+  t.scrollBar:SetPoint("TOPRIGHT", -1, -TREE_TOP)
+  t.scrollBar:SetPoint("BOTTOMRIGHT", -1, 0)
   t:EnableMouseWheel(true)
   t:SetScript("OnMouseWheel", function(self, delta)
     self.offset = math.max(0, math.min(#self.data - TREE_ROWS, self.offset - delta * 3))
-    RefreshTree(View.Categories())
+    self:Refresh()
   end)
   page.tree = t
 end
