@@ -316,6 +316,11 @@ describe("the Buy tab", function()
       assert.is_nil(V.Picked(categories, {}))
     end)
 
+    it("leaves out the WoW Token category, which the game never browses", function()
+      categories[3] = { name = "WoW Token", filters = {}, flags = { WOW_TOKEN_FLAG = true } }
+      assert.same({ "Weapons", "Trade Goods" }, Names({}))
+    end)
+
     it("opens a picked top-level category onto its subcategories, one at a time", function()
       local state = {}
       V.Pick(state, 2)

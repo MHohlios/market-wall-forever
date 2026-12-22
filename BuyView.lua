@@ -146,12 +146,16 @@ function View.Pick(state, top, sub)
 end
 
 -- The tree's rows, top to bottom: every top-level category, with the open one's subcategories
--- under it. { name, top, sub, depth, open, selected }
+-- under it. { name, top, sub, depth, open, selected }. The WoW Token category is left out: the
+-- game never browses it, but opens its token frame instead.
 function View.TreeRows(categories, state)
   local rows = {}
   for i, category in ipairs(categories) do
+    local isToken = category.flags and category.flags.WOW_TOKEN_FLAG
     local open = state.open == i and category.subCategories ~= nil
-    rows[#rows + 1] = { name = category.name, top = i, depth = 0, open = open, selected = state.top == i and not state.sub }
+    if not isToken then
+      rows[#rows + 1] = { name = category.name, top = i, depth = 0, open = open, selected = state.top == i and not state.sub }
+    end
     if open then
       for j, sub in ipairs(category.subCategories) do
         rows[#rows + 1] = { name = sub.name, top = i, sub = j, depth = 1, selected = state.top == i and state.sub == j }
