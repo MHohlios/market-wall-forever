@@ -53,6 +53,13 @@ function PV.TrendText(diff)
   return "flat"
 end
 
+-- The last 30 days of an item's full history, as the chart's 30 days switch draws it: its
+-- summary, or nil without points. Buy's verdict, cards and stats line all read it.
+PV.MONTH_DAYS = 30
+function PV.Month(id, now)
+  return PV.Summary(PV.InRange(ns.Series(id, true), PV.MONTH_DAYS, now))
+end
+
 -- Wall and lowest price from the latest listings MarketWall has loaded this session
 function PV.LiveWall(id)
   local held = ns.ladders[id]
@@ -61,8 +68,9 @@ function PV.LiveWall(id)
 end
 
 -- Everything the stats read about one item. With a chart range (an entry of PV.RANGES),
--- `chart` holds the full history's points in that range and `range` summarizes them.
-function PV.Facts(id, now, range)
+-- `chart` holds the full history's points in that range and `range` summarizes them. With
+-- withMonth, `month` holds PV.Month.
+function PV.Facts(id, now, range, withMonth)
   local live = PV.LiveWall(id)
   local last, lastDay = ns.LatestWall(id)
   local series = ns.Series(id)
@@ -74,6 +82,7 @@ function PV.Facts(id, now, range)
     facts.chart = PV.InRange(ns.Series(id, true), range.days, now)
     facts.range = PV.Summary(facts.chart)
   end
+  if withMonth then facts.month = PV.Month(id, now) end
   return facts
 end
 
@@ -122,6 +131,24 @@ local STATS = {
 
 -- The one-line stats: the chart's band already draws the normal range
 local LINE_STATS = { Now, Median, WeekTrend }
+
+-- The one-line stats over the last 30 days, compact as Buy's cards show them (facts from
+-- withMonth)
+PV.MONTH_STATS = {
+  Now,
+  function(f)
+    if f.month then return "Median", ns.MoneyShort(f.month.median) end
+  end,
+  function(f)
+    if f.month then return "Range", PV.RangeText(f.month) end
+  end,
+  WeekTrend,
+}
+
+-- A summary's low and high, compact: "150g – 210g"
+function PV.RangeText(summary)
+  return ns.MoneyShort(summary.low) .. " – " .. ns.MoneyShort(summary.high)
+end
 
 -- The stats that have a value: { label, value }, in a fixed order; all the large stats, or the
 -- ones in `which`
@@ -197,7 +224,8 @@ end
 -- height for a fixed view whose chart takes what the stats leave; ranges (true adds the range
 -- switch); placeRanges(switch), to anchor the switch outside the view rather than over the chart;
 -- statsLine (true, for tight space: the stats on one line, as many as fit, in place of the rows
--- and range line, with no date labels or low-data flag, so the chart keeps its height)
+-- and range line, with no date labels or low-data flag, so the chart keeps its height);
+-- monthStats (true puts PV.MONTH_STATS on the stats line)
 function PV.CreateView(parent, layout)
   local w = ns.widgets
   local view = CreateFrame("Frame", nil, parent)
@@ -272,9 +300,9 @@ function PV.CreateView(parent, layout)
   function view:Redraw()
     if not self.id then return end
     -- the range switch reaches back past the snapshots into the daily and weekly history
-    local facts = PV.Facts(self.id, time(), layout.ranges and self.range)
+    local facts = PV.Facts(self.id, time(), layout.ranges and self.range, layout.monthStats)
     if layout.statsLine then
-      LineStats(self.statsLine, PV.Stats(facts, LINE_STATS), statsWidth)
+      LineStats(self.statsLine, PV.Stats(facts, layout.monthStats and PV.MONTH_STATS or LINE_STATS), statsWidth)
       Arrange(self, false, 0)
     else
       local flag = ns.LowDataText(ns.DaysOfData(self.id))

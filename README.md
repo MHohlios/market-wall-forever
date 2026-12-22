@@ -347,9 +347,22 @@ one of your last three searches.
   **Wall**, and the units **Listed**. Random-suffix gear ("of the Bear") is one row per
   suffix. Wall says **no wall** when MarketWall has only older, weekly history for the item,
   and a dash when it has never recorded it.
-- Click a result to load its live listings: the item's wall, 7-day median and how many you
-  have (bags and bank), then the cheapest price levels with the same Bait? and Wall notes as
-  the Sell page. Click a level to set **Max each** to it.
+- Click a result to open its buy page and load its live listings. The categories fold away
+  and the results narrow to Item, Cheapest and Listed, so you can click through them;
+  **Categories** in the results' title brings the categories back, and so do picking a
+  category and a new search. The buy page shows, from the top:
+  - the item, how many you have (bags and bank) and how many are listed;
+  - a verdict on the cheapest listing against the item's last 30 days: **Good price** when it
+    is more than 10% under the 30-day median, **High** when more than 10% over, otherwise
+    **Normal price**, with "near the bottom" or "near the top" of the 30-day range when it sits
+    in that fifth of it. With fewer days of data than "Days before data is reliable" it says
+    **Not enough history** and how many days are recorded;
+  - four cards: the cheapest now, the 30-day median with the cheapest's percent against it,
+    the 30-day range with a mark where the cheapest sits, and the wall;
+  - the price history chart with its 7 days / 30 days / All switch, opening on 30 days, and a
+    stats line with the same 30-day median and range as the cards;
+  - the cheapest price levels with the same Bait? and Wall notes as the Sell page. Click a
+    level to set **Max each** to it.
 - **Buy N at most X each**: Max each starts at the wall, or the cheapest listing without
   one, and N starts at every unit listed at or under it. Type either to change it; clear
   Max each to go back to the start. The levels N would buy are highlighted, and the line
