@@ -152,9 +152,19 @@ describe("the Buy tab", function()
       assert.same({ "good", "Good price · 18% under its 30 d median, near the bottom of its 30 d range" }, { Says(8200, month, 14) })
     end)
 
-    it("calls within 10% of the median normal, exactly 10% under included", function()
+    it("calls within 10% of the median normal, exactly 10% either way included", function()
       assert.same({ "normal", "Normal price · 2% under its 30 d median" }, { Says(9800, month, 14) })
       assert.same({ "normal", "Normal price · 10% under its 30 d median, near the bottom of its 30 d range" }, { Says(9000, month, 14) })
+      assert.equal("normal", (Says(11000, month, 14)))
+    end)
+
+    it("judges the exact share, so just over 10% is good or high though it shows as 10%", function()
+      assert.same({ "good", "Good price · 10% under its 30 d median, near the bottom of its 30 d range" }, { Says(8990, month, 14) })
+      assert.equal("high", (Says(11010, month, 14)))
+    end)
+
+    it("judges nothing while nothing is listed", function()
+      assert.same({ "unlisted", "Nothing listed · no price to judge right now" }, { Says(nil, month, 14) })
     end)
 
     it("calls more than 10% over the median high, near the top of its range", function()
@@ -192,6 +202,12 @@ describe("the Buy tab", function()
       assert.equal(stats.Median, page.cards.median.text:sub(1, #stats.Median))
       assert.equal(stats.Range, page.cards.range.text)
       assert.equal("9g – 12g", addon.Plain(page.cards.range.text))
+
+      -- live listings that come back empty leave nothing to quote, not the search's old price
+      ns.ladders[7] = { ladder = {}, total = 0, t = os.time(), kind = "commodity" }
+      page:Refresh()
+      assert.equal("—", addon.Plain(page.cards.cheapest.text))
+      assert.equal("10g 25s", addon.Plain(page.cards.median.text))
     end)
   end)
 

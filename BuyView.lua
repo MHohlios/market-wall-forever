@@ -17,10 +17,11 @@ local SORTS = { { sortOrder = 0, reverseSort = false } }   -- by price, as Scan.
 -- every quality, as the Browse tab searches by default
 local QUALITIES = { "PoorQuality", "CommonQuality", "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality" }
 
--- The verdict: more than this percent off the 30 d median is a good or a high price, and the
+-- The verdict: more than this share off the 30 d median is a good or a high price, and the
 -- bottom and top fifth of the 30 d range get a word of their own
-local VERDICT_PCT, RANGE_EDGE = 10, 0.2
+local VERDICT_SHARE, RANGE_EDGE = 0.10, 0.2
 local VERDICTS = {
+  unlisted = { word = "Nothing listed", color = GREY, edge = C.border },
   good = { word = "Good price", color = ns.COLOR.GAIN, edge = { 0.310, 0.765, 0.420, 1 } },
   normal = { word = "Normal price", color = VALUE, edge = C.dim },
   high = { word = "High", color = ns.COLOR.LOSS, edge = { 0.878, 0.376, 0.376, 1 } },
@@ -163,11 +164,17 @@ end
 -- days of data as the low-data flag counts them: { kind, word, detail }, kind one of good,
 -- normal, high, or history when there is too little to judge by
 function View.Verdict(cheapest, month, days)
+  if not cheapest then
+    return { kind = "unlisted", word = VERDICTS.unlisted.word, detail = "no price to judge right now" }
+  end
   if not month or ns.IsLowData(days) then
     return { kind = "history", word = VERDICTS.history.word, detail = "only " .. days .. (days == 1 and " day" or " days") .. " recorded" }
   end
+  -- judged on the exact share, so 10.1% under is good though it shows as 10%
+  local share = cheapest / month.median - 1
+  local limit = VERDICT_SHARE + 1e-9   -- absorbs float error, so exactly 10% is normal
+  local kind = (share < -limit and "good") or (share > limit and "high") or "normal"
   local pct = View.MedianPct(cheapest, month.median)
-  local kind = (pct < -VERDICT_PCT and "good") or (pct > VERDICT_PCT and "high") or "normal"
   local detail = pct == 0 and "at its 30 d median"
     or string.format("%d%% %s its 30 d median", math.abs(pct), pct < 0 and "under" or "over")
   local position = View.RangePosition(cheapest, month)
@@ -381,10 +388,10 @@ local function EmptyListings(held)
   return "No auctions loaded."
 end
 
--- The picked result's cheapest listing and units listed: from its live listings once they
--- load, else as the search found them
+-- The picked result's cheapest listing, nil with none, and units listed: from its live
+-- listings once they load, else as the search found them
 local function Listed(row, held)
-  if held and held.ladder[1] then return held.ladder[1].p, held.total end
+  if held then return held.ladder[1] and held.ladder[1].p, held.total end
   return row.cheapest, row.listed
 end
 
@@ -405,16 +412,20 @@ end
 -- where the cheapest sits, and the wall
 local function CardTexts(key, cheapest, month)
   local wall = View.WallCell(key)
+  local none = GREY .. "—|r"
   local texts = {
-    cheapest = ns.MoneyShort(cheapest),
+    cheapest = cheapest and ns.MoneyShort(cheapest) or none,
     wall = type(wall) == "number" and ns.MoneyShort(wall) or wall,
-    median = GREY .. "—|r", range = GREY .. "—|r",
+    median = none, range = none,
   }
   if month then
+    texts.median = ns.MoneyShort(month.median)
+    texts.range = PV.RangeText(month)
+  end
+  if month and cheapest then
     local pct = View.MedianPct(cheapest, month.median)
     local color = (pct < 0 and ns.COLOR.GAIN) or (pct > 0 and ns.COLOR.LOSS) or GREY
-    texts.median = ns.MoneyShort(month.median) .. "  " .. color .. (pct > 0 and "+" or "") .. pct .. "%|r"
-    texts.range = PV.RangeText(month)
+    texts.median = texts.median .. "  " .. color .. (pct > 0 and "+" or "") .. pct .. "%|r"
   end
   return texts
 end
@@ -422,7 +433,7 @@ end
 local function RefreshCards(key, cheapest, month)
   local texts = CardTexts(key, cheapest, month)
   for name, text in pairs(texts) do page.cards[name]:SetText(text) end
-  local position = month and View.RangePosition(cheapest, month)
+  local position = month and cheapest and View.RangePosition(cheapest, month)
   local mark = page.rangeMark
   mark:SetShown(position ~= nil)
   if position then
