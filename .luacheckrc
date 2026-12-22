@@ -26,7 +26,7 @@ read_globals = {
   "Enum", "ItemLocation", "SOUNDKIT", "TooltipDataProcessor", "ChatFrameUtil",
   "Settings",               -- Esc > Options > AddOns registers the Settings page
   -- Functions
-  "CreateFrame", "GetBindingKey", "GetBuildInfo", "GetItemInfo", "GetMoney", "GetNormalizedRealmName", "GetRealmName",
+  "CreateFrame", "debugprofilestop", "GetBindingKey", "GetBuildInfo", "GetItemInfo", "GetMoney", "GetNormalizedRealmName", "GetRealmName",
   "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo", "GetSpellInfo",
   "GetCursorPosition", "GetItemCount", "GetTime", "IsShiftKeyDown", "PlaySound", "UnitGUID", "UnitName", "UnitFactionGroup", "UnitCreatureFamily", "CanLootUnit", "IsFishingLoot",
   "GetNumLootItems", "GetLootSlotInfo", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo",

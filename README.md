@@ -119,6 +119,9 @@ category, **Blizzard AH** at the bottom of the rail switches to the game's windo
 **MarketWall** button, on the top bar, switches back. The auction house opens in whichever
 window you used last.
 
+If a page feels slow, `/mw timing` prints in chat how long each page switch takes, and any
+other redraw over 10 ms; `/mw timing` again turns it off.
+
 ## Item search
 
 Click the **MW** button on the minimap's edge to open or close the search window. Drag

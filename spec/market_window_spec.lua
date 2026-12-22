@@ -379,4 +379,55 @@ describe("MarketWall's auction house window", function()
       assert.truthy(printed)
     end)
   end)
+
+  describe("/mw timing", function()
+    local lines, step
+
+    before_each(function()
+      lines, step = {}, 0
+      local clock = 0
+      _G.debugprofilestop = function()
+        clock = clock + step
+        return clock
+      end
+      OpenAuctionHouse()
+      ns.Print = function(text) lines[#lines + 1] = text end
+    end)
+
+    after_each(function() _G.debugprofilestop = nil end)
+
+    it("is off until toggled, and toggles back off", function()
+      assert.is_nil(MarketWallDB.timing)
+      SlashCmdList.MARKETWALL("timing")
+      assert.is_true(MarketWallDB.timing)
+      SlashCmdList.MARKETWALL("timing")
+      assert.is_nil(MarketWallDB.timing)
+    end)
+
+    it("prints nothing while off", function()
+      step = 50
+      ns.ui.Show("snipes")
+      ns.RefreshUI()
+      assert.same({}, lines)
+    end)
+
+    it("prints one line for each page switch while on", function()
+      MarketWallDB.timing = true
+      step = 2.5
+      ns.ui.Show("snipes")
+      assert.same({ "Timing: snipes page shown in 2.5 ms" }, lines)
+    end)
+
+    it("prints a redraw outside a switch only when it takes over 10 ms", function()
+      MarketWallDB.timing = true
+      ns.ui.Show("dips")
+      lines = {}
+      step = 10
+      ns.RefreshUI()
+      assert.same({}, lines)
+      step = 12.34
+      ns.RefreshUI()
+      assert.same({ "Timing: dips page redrawn in 12.3 ms" }, lines)
+    end)
+  end)
 end)
