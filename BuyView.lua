@@ -67,6 +67,22 @@ function View.ResultRows(results)
   return rows
 end
 
+-- "Lunar Wand of Healing" → "Lunar Wand": a typed name without its last "of ..." words, which
+-- may be a random suffix the server's browse doesn't match. Nil for a name without them.
+function View.BaseText(text)
+  return string.match(text, "^(.*%S)%s+[Oo][Ff]%s+%S")
+end
+
+-- The rows whose name holds the typed text, so "lunar wand of healing" keeps only the Healing
+-- suffix's rows
+function View.Named(rows, text)
+  local want, named = string.lower(text), {}
+  for _, row in ipairs(rows) do
+    if string.find(string.lower(ns.Name(row.key)), want, 1, true) then named[#named + 1] = row end
+  end
+  return named
+end
+
 -- The Wall cell: the wall in copper, "no wall" for an item with only older, weekly history, or
 -- a dash for one MarketWall has never recorded
 function View.WallCell(key)
@@ -208,7 +224,7 @@ local function Search(text)
     ns.Print("The auction house is busy. Search again in a moment.")
     return false
   end
-  search = { text = text, path = path, results = {}, waiting = true }
+  search = { text = text, path = path, results = {}, waiting = true, query = query, base = View.BaseText(text) }
   if text ~= "" then ns.ItemSearch.Remember(ns.R().buySearches, text, RECENT) end
   page.box:SetText(text)
   page.box:ClearFocus()
@@ -244,7 +260,15 @@ local function OnBrowseEvent(event, added)
       search.superseded = true
       return
     end
-    search.results, search.waiting = C_AuctionHouse.GetBrowseResults() or {}, false
+    local results = C_AuctionHouse.GetBrowseResults() or {}
+    if #results == 0 and search.base and not search.retried and C_AuctionHouse.IsThrottledMessageSystemReady() then
+      -- nothing for the full name: search the base name, and View.Refresh keeps the full name's rows
+      search.retried = true
+      search.query.searchString = search.base
+      C_AuctionHouse.SendBrowseQuery(search.query)
+      return
+    end
+    search.results, search.waiting = results, false
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
     if search.waiting or search.superseded then return end
     for _, result in ipairs(added or {}) do search.results[#search.results + 1] = result end
@@ -418,6 +442,7 @@ function View.Refresh()
     C_Timer.After(0, function() if waitingKey then LoadListings(waitingKey) end end)
   end
   local rows = search and View.ResultRows(search.results) or {}
+  if search and search.base then rows = View.Named(rows, search.text) end
   local entries = {}
   for _, row in ipairs(rows) do
     entries[#entries + 1] = {

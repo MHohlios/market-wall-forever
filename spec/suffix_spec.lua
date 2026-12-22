@@ -206,6 +206,17 @@ describe("a live search for one suffix", function()
     assert.same({ { p = 5000, q = 2 }, { p = 5100, q = 1 } }, ns.ladders[BEAR].ladder)
   end)
 
+  it("goes by a row's item key over a link that doesn't carry the suffix", function()
+    local plainCloak = "|cff1eff00|Hitem:15011::::::::60:::::::::|h[Cutthroat's Cloak of the Bear]|h|r"
+    rows = {
+      { auctionID = 1, buyoutAmount = 5000, quantity = 1, itemLink = plainCloak, itemKey = { itemID = CLOAK, itemSuffix = -12 } },
+      { auctionID = 2, buyoutAmount = 900, quantity = 1, itemLink = plainCloak, itemKey = { itemID = CLOAK, itemSuffix = 1027 } },
+    }
+    ns.SearchNow(BEAR)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK, itemSuffix = -12 })
+    assert.same({ { p = 5000, q = 1 } }, ns.ladders[BEAR].ladder)
+  end)
+
   it("records only suffix-free rows for a plain item ID", function()
     ns.SearchNow(CLOAK)
     fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK })
@@ -278,5 +289,61 @@ describe("held random-suffix gear", function()
       if line:find("Market", 1, true) then market = line end
     end
     assert.matches("47s 50c", market, 1, true)   -- 5000 after the 5% cut
+  end)
+end)
+
+describe("a random-suffix item's name", function()
+  -- this client's suffix IDs mean nothing in an item string: GetItemInfo gives the base name
+  local BELT, HEALING, SPIRIT = 15641, "15641:14315", "15641:14310"
+  local ns, fire, keyNames
+
+  before_each(function()
+    ns, fire = addon.Load()
+    fire("ADDON_LOADED", addon.ADDON)
+    keyNames = { [14315] = "Ironhide Belt of Healing", [14310] = "Ironhide Belt of Spirit" }
+    _G.C_Item = {
+      GetItemInfo = function(item)
+        if item == BELT or tostring(item):find("^item:15641") then return "Ironhide Belt" end
+        if item == 2589 then return "Linen Cloth" end
+      end,
+    }
+    _G.C_AuctionHouse = {
+      MakeItemKey = function(id, _, suffix) return { itemID = id, itemSuffix = suffix } end,
+      GetItemKeyInfo = function(itemKey) return { itemName = keyNames[itemKey.itemSuffix] } end,
+    }
+    ns.ahOpen = true
+  end)
+
+  after_each(function()
+    _G.C_Item, _G.C_AuctionHouse = nil, nil
+  end)
+
+  it("names each suffix as the auction house names its item key, and keeps the name", function()
+    assert.equal("Ironhide Belt of Healing", ns.Name(HEALING))
+    assert.equal("Ironhide Belt of Spirit", ns.Name(SPIRIT))
+    ns.ahOpen = false
+    assert.equal("Ironhide Belt of Healing", ns.Name(HEALING))
+  end)
+
+  it("names an item without a suffix as before", function()
+    assert.equal("Linen Cloth", ns.Name(2589))
+    assert.equal("Linen Cloth", ns.R().names[2589])
+  end)
+
+  it("shows the base name, uncached, until the auction house names the suffix", function()
+    keyNames = {}
+    assert.equal("Ironhide Belt", ns.Name(HEALING))
+    assert.is_nil(ns.R().names[HEALING])
+    ns.ahOpen = false
+    assert.equal("Ironhide Belt", ns.Name(HEALING))
+  end)
+
+  it("replaces a base name cached for a suffix the old way once the auction house names it", function()
+    ns.R().names[HEALING] = "Ironhide Belt"
+    ns.ahOpen = false
+    assert.equal("Ironhide Belt", ns.Name(HEALING))
+    ns.ahOpen = true
+    assert.equal("Ironhide Belt of Healing", ns.Name(HEALING))
+    assert.equal("Ironhide Belt of Healing", ns.R().names[HEALING])
   end)
 end)

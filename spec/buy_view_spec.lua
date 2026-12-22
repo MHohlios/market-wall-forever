@@ -174,6 +174,8 @@ describe("the Buy tab", function()
         IsThrottledMessageSystemReady = function() return ready end,
         SendBrowseQuery = function(query) sent[#sent + 1] = query end,
         GetBrowseResults = function() return { Result(14256, 0, 3800, 1240), Result(9910, 1199, 19000, 2) } end,
+        MakeItemKey = function(id, _, suffix) return { itemID = id, itemSuffix = suffix } end,
+        GetItemKeyInfo = function() end,
       }
       ns.RefreshUI = function() page:Refresh() end
     end)
@@ -241,6 +243,50 @@ describe("the Buy tab", function()
       page:Refresh()
       assert.same({}, results)
       assert.equal("Nothing listed matches \"runecloth\".", empty)
+    end)
+
+    describe("a random suffix's full name", function()
+      local WAND = 15282
+      local names = { [14315] = "Lunar Wand of Healing", [14310] = "Lunar Wand of Spirit" }
+      local browsed
+
+      before_each(function()
+        ns.ahOpen = true
+        page.box.GetText = function() return "Lunar Wand of Healing" end
+        browsed = {}
+        _G.C_AuctionHouse.SendBrowseQuery = function(query) sent[#sent + 1] = query.searchString end
+        _G.C_AuctionHouse.GetBrowseResults = function() return browsed[#sent] end
+        _G.C_AuctionHouse.GetItemKeyInfo = function(itemKey) return { itemName = names[itemKey.itemSuffix] } end
+      end)
+
+      local function Answer(answer)
+        browsed[#sent] = answer
+        fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+      end
+
+      it("searches the base name when the full name finds nothing, and lists only that suffix", function()
+        PressEnter()
+        Answer({})
+        assert.same({ "Lunar Wand of Healing", "Lunar Wand" }, sent)
+        Answer({ Result(WAND, 14310, 700, 1), Result(WAND, 14315, 730, 2), Result(WAND, 14315, 735, 1) })
+        page:Refresh()
+        assert.same({ "15282:14315" }, { results[1].id, results[2] and results[2].id })
+        assert.equal("Lunar Wand of Healing", addon.Plain(results[1].cells[1]))
+      end)
+
+      it("keeps only that suffix when the server answers the full name with every suffix", function()
+        PressEnter()
+        Answer({ Result(WAND, 14310, 700, 1), Result(WAND, 14315, 730, 2) })
+        page:Refresh()
+        assert.same({ "Lunar Wand of Healing" }, sent)
+        assert.same({ "15282:14315" }, { results[1].id, results[2] and results[2].id })
+      end)
+
+      it("filters nothing for a name without \"of\"", function()
+        assert.is_nil(V.BaseText("lunar wand"))
+        assert.equal("Hide", V.BaseText("Hide of the Wild"))
+        assert.equal("lunar wand", V.BaseText("lunar wand of healing"))
+      end)
     end)
 
     describe("by category", function()
