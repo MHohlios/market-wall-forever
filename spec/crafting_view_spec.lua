@@ -315,4 +315,79 @@ describe("Crafting view", function()
       assert.equal(1, #opened)
     end)
   end)
+
+  describe("page in MarketWall's window", function()
+    before_each(function()
+      _G.C_Item = { GetItemCount = function() return 0 end }
+    end)
+
+    local function Recorded(text)
+      function text:SetText(to) self.text = to end
+      return text
+    end
+    -- The page, with the texts these specs read remembering what they show
+    local function Page()
+      local page = V.Build(CreateFrame("Frame"), { page = true })
+      Recorded(page.bar.sub)
+      Recorded(page.status)
+      for _, section in ipairs(page.sections) do
+        Recorded(section.title)
+        local make = section.CreateFontString
+        function section.CreateFontString(...) return Recorded(make(...)) end
+      end
+      return page
+    end
+    local function Rows(section)
+      local rows = {}
+      for i, line in ipairs(section.lines) do rows[i] = { Plain(line.label.text), Plain(line.value.text) } end
+      return rows
+    end
+    local function Titles(columns)
+      local titles = {}
+      for i, column in ipairs(columns) do titles[i] = column[1] end
+      return titles
+    end
+
+    it("puts the profession and its rank in the title bar's sub line, and the read and price ages along the bottom", function()
+      assert.equal("Tailoring 236/300", V.Heading("Tailoring", 236, { maxRank = 300 }))
+      local page = Page()
+      page:Refresh()
+      assert.equal("Tailoring", page.bar.sub.text)
+      assert.equal("Open your profession window once to read your recipes. · no full scan yet", Plain(page.status.text))
+    end)
+
+    it("changes the mode with the mode switch and shows it selected, with the mode's columns", function()
+      local page = Page()
+      page:Refresh()
+      assert.equal("known", page.modeSwitch.selected)
+      assert.same(Titles(V.Columns("known")), Titles(page.list.columns))
+      local learnable = page.modeSwitch.buttons[2]
+      learnable.scripts.OnClick(learnable)
+      assert.same({ "learnable", "learnable" }, { page.mode, page.modeSwitch.selected })
+      assert.same(Titles(V.Columns("learnable")), Titles(page.list.columns))
+      assert.is_true(#page.list.data > 100)
+    end)
+
+    it("shows the selected recipe's values in the Reagents, Outlets, Market and Pattern cost panels", function()
+      local page = Page()
+      page.mode = "learnable"
+      page:Refresh()
+      local entry
+      for _, candidate in ipairs(page.list.data) do
+        if candidate.evaluation.learnCost then entry = candidate break end
+      end
+      page.list.onClick(entry)
+      assert.equal(entry.id, page.selected)
+      local reagents, outlets, market, pattern = page.sections[1], page.sections[2], page.sections[3], page.sections[4]
+      assert.equal("Mats for one craft", reagents.title.text)
+      assert.same({ "Cost", "no data" }, Rows(reagents)[#entry.evaluation.mats + 1])
+      assert.equal("Product, after the cut and deposit", outlets.title.text)
+      assert.same({ "Vendor", "Market (net)", "Disenchant (net)", "Profit per craft" },
+        { Rows(outlets)[1][1], Rows(outlets)[2][1], Rows(outlets)[3][1], Rows(outlets)[4][1] })
+      assert.equal("", market.title.text)   -- its panel title already says Market
+      assert.same({ "Listed, latest scan", "no data" }, Rows(market)[1])
+      assert.same({ { "Learn from", Plain(entry.cells[7]) }, { "Pattern cost", Plain(ns.Money(entry.cells[8])) },
+        { "Pays back", Plain(entry.cells[9]) } }, Rows(pattern))
+    end)
+  end)
 end)
