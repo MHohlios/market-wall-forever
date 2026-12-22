@@ -162,6 +162,7 @@ end
 -- page's controls at the right, each added with bar:AddRight(control, gap) to the left of the
 -- last, gap (TITLE_GAP by default) apart
 local TITLE_BAR_H, TITLE_PAD, TITLE_GAP = 38, 14, 6
+local MIN_SUB_W = 60   -- the sub line hides when a long title leaves it less
 local function TitleBar(parent, title)
   local bar = CreateFrame("Frame", nil, parent)
   bar:SetPoint("TOPLEFT")
@@ -183,6 +184,17 @@ local function TitleBar(parent, title)
       control:SetPoint("RIGHT", self, "RIGHT", -TITLE_PAD, 0)
     end
     last = control
+  end
+  -- Sets a title anchored 8 after the control after: a long one ends gap short of the control
+  -- before, cut short, and the sub line gives way to it when that leaves it under MIN_SUB_W
+  function bar.FitTitle(self, text, after, before, gap)
+    self.title:SetWidth(0)   -- unbounded, so the text measures its full width
+    self.title:SetText(text)
+    local left, right = after:GetRight(), before:GetLeft()
+    local room = left and right and right - left - 8 - gap
+    local width = room and math.min(self.title:GetStringWidth(), room)
+    if width then self.title:SetWidth(width) end
+    self.sub:SetShown(not room or room - width >= MIN_SUB_W)
   end
   return bar
 end
@@ -1092,14 +1104,14 @@ local function Limits(id)
   return l
 end
 
--- The back button: "‹ Snipes", naming the page by its rail entry
+-- The back button: "< Snipes", naming the page by its rail entry
 function ui.BackLabel(view)
   local rail = { ns.Window.RAIL_BOTTOM }
   for _, group in ipairs(ns.Window.RAIL) do
     for _, entry in ipairs(group.pages) do rail[#rail + 1] = entry end
   end
   for _, entry in ipairs(rail) do
-    if entry.key == view then return "‹ " .. entry.label end
+    if entry.key == view then return "< " .. entry.label end
   end
 end
 
@@ -1131,7 +1143,7 @@ local function RefreshItem()
   local watched = ns.IsWatched(id)
 
   page.icon:SetTexture(ns.Icon(id))
-  page.bar.title:SetText(ns.ColorName(id))
+  page.bar:FitTitle(ns.ColorName(id), page.icon, page.refresh, 16)   -- a long name ends before Refresh
   page.back:SetText(ui.BackLabel(ui.lastList or "watch"))
   page.watch:SetText(watched and "Stop watching" or "Add to watchlist")
   page.buyButton:SetEnabled(ns.CanTrade())

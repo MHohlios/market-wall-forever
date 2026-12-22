@@ -388,10 +388,10 @@ describe("MarketWall's auction house window", function()
       function back.SetText(self, text) self.text = text end
       ns.ui.Show("snipes")
       ns.ui.ShowItem(2589)
-      assert.equal("‹ Snipes", back.text)
+      assert.equal("< Snipes", back.text)
       ns.ui.Show("watch")
       ns.ui.ShowItem(2589)
-      assert.equal("‹ Watchlist", back.text)
+      assert.equal("< Watchlist", back.text)
     end)
 
     it("counts the units under your buy price and what they cost", function()

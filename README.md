@@ -124,7 +124,7 @@ the watchlist or the last full scan's list. Disenchant's title bar also has **Sh
 can't disenchant yet**. The Watchlist's **Add item** row runs along the bottom.
 
 Click a row for the item's page. Its title bar leads back to the page you came from
-("‹ Snipes"), names the item with its wall, median and how many you have, and holds
+("< Snipes"), names the item with its wall, median and how many you have, and holds
 **Refresh**, **Add to watchlist** (or **Stop watching**) and **Sell**. On the left are the
 price history chart with its 7 days / 30 days / All switch and stats line, **Buy below** and
 **Sell at**, and the item's notes: its normal range, break-even and profit under your buy

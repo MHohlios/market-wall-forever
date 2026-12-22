@@ -20,7 +20,6 @@ local DURATIONS = { { key = 1, label = "12h" }, { key = 2, label = "24h" }, { ke
 local WIDTH, HEIGHT = ns.Window.PAGE_W, ns.Window.PAGE_H
 local PAD, GAP = 14, 10
 local FIELD_GAP = 14    -- between the title bar's fields
-local MIN_SUB_W = 60    -- the sub line hides when a long name leaves it less
 local CARDS_TOP, CARD_H = ns.widgets.TITLE_BAR_H + GAP, 60
 local CARD_WIDTHS = { 150, 110, 210 }   -- the Status card takes the rest
 local BODY_TOP = -(CARDS_TOP + CARD_H + GAP)
@@ -348,13 +347,7 @@ local function ShowTitle(item)
   end
   page.slot:SetItem(item)
   bar.title:SetPoint("LEFT", page.slot, "RIGHT", 8, 0)
-  bar.title:SetText(ns.ColorName(item.id))
-  -- a long name ends before Quantity, cut short, and the sub line gives way to it
-  local left, right = page.slot:GetRight(), page.quantityLabel:GetLeft()
-  local room = left and right and right - left - 8 - FIELD_GAP
-  local width = room and math.min(bar.title:GetStringWidth(), room)
-  if width then bar.title:SetWidth(width) end
-  bar.sub:SetShown(not room or room - width >= MIN_SUB_W)
+  bar:FitTitle(ns.ColorName(item.id), page.slot, page.quantityLabel, FIELD_GAP)   -- a long name ends before Quantity
   local keep = item.rule and item.rule.keep
   bar.sub:SetText(P.SubLine(item.count, keep, keep and ns.Shopping.InBank(item.id) or 0, item.sellable))
 end
