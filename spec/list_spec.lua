@@ -50,17 +50,22 @@ describe("a list", function()
   after_each(function() _G.GameTooltip = nil end)
 
   describe("columns", function()
+    -- the sorted column's title, then the arrow texture's name
+    local function TitleAndArrow(label)
+      return label.text:match("^(%S+) |T[^:|]-([%w%-]+):")
+    end
+
     it("are laid out again when they or the sort change, and not on a redraw", function()
       local label = list.headers[1].label
       list:SetColumns(MONEY, 1, true)
-      assert.equal("Item v", label.text)
+      assert.same({ "Item", "Arrow-Down-Up" }, { TitleAndArrow(label) })
       label.text = "untouched"
       list:SetColumns(MONEY, 1, true)   -- the same columns and sort, as every redraw passes
       assert.equal("untouched", label.text)
       list:SetColumns(MONEY, 1, false)
-      assert.equal("Item ^", label.text)
+      assert.same({ "Item", "Arrow-Up-Up" }, { TitleAndArrow(label) })
       list:SetColumns({ { "Name", 200 } }, 1, false)
-      assert.equal("Name ^", label.text)
+      assert.same({ "Name", "Arrow-Up-Up" }, { TitleAndArrow(label) })
     end)
   end)
 
