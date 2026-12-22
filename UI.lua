@@ -1992,6 +1992,7 @@ local function Build()
   -- item names and icons arrive late; redraw at most twice a second while that happens.
   -- The same tick keeps the status line and the cooldown on the Full scan button current.
   f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+  f:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")   -- a suffix item's name, see ns.Name
   f:SetScript("OnEvent", function() ui.dirty = true end)
   local elapsed, slow = 0, 0
   f:SetScript("OnUpdate", function(_, dt)

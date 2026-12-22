@@ -67,6 +67,22 @@ function View.ResultRows(results)
   return rows
 end
 
+-- "Lunar Wand of Healing" → "Lunar Wand": a typed name without its last "of ..." words, which
+-- may be a random suffix the server's browse doesn't match. Nil for a name without them.
+function View.BaseText(text)
+  return string.match(text, "^(.*%S)%s+[Oo][Ff]%s+%S")
+end
+
+-- The rows whose name holds the typed text, so "lunar wand of healing" keeps only the Healing
+-- suffix's rows
+function View.Named(rows, text)
+  local want, named = string.lower(text), {}
+  for _, row in ipairs(rows) do
+    if string.find(string.lower(ns.Name(row.key)), want, 1, true) then named[#named + 1] = row end
+  end
+  return named
+end
+
 -- The Wall cell: the wall in copper, "no wall" for an item with only older, weekly history, or
 -- a dash for one MarketWall has never recorded
 function View.WallCell(key)
@@ -200,7 +216,9 @@ end
 local function Search(text)
   text = strtrim(text or "")
   local category, path = View.Picked(View.Categories(), tree)
-  local query = View.Query(text, category)
+  -- the base name goes to the server; View.Refresh keeps the rows named with the full text
+  local base = View.BaseText(text)
+  local query = View.Query(base or text, category)
   if not query then return false end
   local blocked = ns.TradeBlocked()
   if blocked then ns.Print(blocked) return false end
@@ -208,7 +226,7 @@ local function Search(text)
     ns.Print("The auction house is busy. Search again in a moment.")
     return false
   end
-  search = { text = text, path = path, results = {}, waiting = true }
+  search = { text = text, path = path, results = {}, waiting = true, base = base }
   if text ~= "" then ns.ItemSearch.Remember(ns.R().buySearches, text, RECENT) end
   page.box:SetText(text)
   page.box:ClearFocus()
@@ -418,6 +436,7 @@ function View.Refresh()
     C_Timer.After(0, function() if waitingKey then LoadListings(waitingKey) end end)
   end
   local rows = search and View.ResultRows(search.results) or {}
+  if search and search.base then rows = View.Named(rows, search.text) end
   local entries = {}
   for _, row in ipairs(rows) do
     entries[#entries + 1] = {

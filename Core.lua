@@ -345,18 +345,43 @@ function ns.Cfg(key)
   return v
 end
 
+local function ItemInfoName(item)
+  if C_Item and C_Item.GetItemInfo then return (C_Item.GetItemInfo(item)) end
+  if GetItemInfo then return (GetItemInfo(item)) end
+end
+
+-- A suffix key's name, "Ironhide Belt of Healing", as the auction house names its item key.
+-- GetItemInfo can't name it: this client's suffix IDs (14299 and up) mean nothing in an item
+-- string, so it gives the base name. Nil until the key's info arrives, and while the auction
+-- house is closed.
+local function ItemKeyName(key)
+  if not ns.ahOpen then return nil end
+  local info = C_AuctionHouse.GetItemKeyInfo(ns.SearchKey(key))
+  return info and info.itemName
+end
+
+-- An item's name, cached in r.names once known. A suffix key shows its base name until the
+-- auction house names it.
 function ns.Name(key)
   local r = ns.R()
-  if r.names[key] then return r.names[key] end
-  local name
-  local item = ns.ItemArg(key)
-  if C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(item) elseif GetItemInfo then name = GetItemInfo(item) end
+  local cached = r.names[key]
+  local name, baseName
+  if type(key) == "number" then
+    if cached then return cached end
+    name = ItemInfoName(key)
+  else
+    baseName = ItemInfoName(ns.BaseID(key))
+    -- the base name, cached for suffix keys before they were named by item key, is replaced;
+    -- a cached name is trusted only once it differs from a known base name
+    if cached and baseName and cached ~= baseName then return cached end
+    name = ItemKeyName(key)
+  end
   if name then
     r.names[key] = name
     return name
   end
-  if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(ns.BaseID(key)) end
-  return "item:" .. key
+  if not baseName and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(ns.BaseID(key)) end
+  return cached or baseName or ("item:" .. key)
 end
 
 -- The item ID in an item link, nil for anything else
@@ -400,7 +425,7 @@ local function SuffixOf(key)
 end
 
 -- What to pass a game API that takes an item ID or link: the item ID, or an item string
--- carrying the suffix, so the game names the item "... of the Bear"
+-- carrying the suffix in the 7th field
 function ns.ItemArg(key)
   if type(key) == "number" then return key end
   return string.format("item:%d:0:0:0:0:0:%d", ns.BaseID(key), SuffixOf(key))
