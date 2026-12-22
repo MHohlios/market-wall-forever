@@ -12,11 +12,12 @@ own window (see [The MarketWall window](#the-marketwall-window)), with:
 - **Sell**: your sellable bag items as an icon grid, grouped by the best outlet for each
   (auction house, disenchant or vendor, by the same rule as mob values' Optimal, except that
   Optimal can also value a container at what it opens into), always in the order auction
-  house, vendor, disenchant, no reliable price (the first two show even when empty), with a short price history
-  chart beside them and, under it, the five cheapest price levels listed right now. The price starts at the lowest
-  listing, skipping flagged bait. The page answers what the auction house pays after the
-  cut and deposit, against a vendor, and notes anything that looks like a mistake above the
-  bags. It asks Yes or No before a post only when the price is far under the low end of the
+  house, vendor, disenchant, no reliable price (the first two show even when empty), with the price history
+  chart beside them and, under it, the nine cheapest price levels listed right now. The title bar holds the item,
+  Quantity, Price each, the duration and the gold **Post** button. The price starts at the lowest
+  listing, skipping flagged bait. Cards under the title bar answer what you get after the
+  cut (hover it for how that adds up), the deposit, the same units at a vendor, and the price's
+  status, and anything that looks like a mistake is noted above the bags. It asks Yes or No before a post only when the price is far under the low end of the
   item's normal range (more than 30% under up to 1g, sliding toward 70% under for dearer
   items, as Auctionator does) or matches a bait price. "No reliable price" holds items your scans
   have never priced, and items with no vendor price whose auction house price nets nothing
@@ -113,6 +114,12 @@ Drag the window by its header to move it; it opens where you left it.
   sits at the bottom. Snipes shows how many snipes its list has, and Shopping how many items
   are short; a badge hides at 0.
 - **Footer**: the status line, with scan progress.
+
+The four list pages, Watchlist, Snipes, Dips and Disenchant, share one layout: a title bar
+with the list's count and, at the right, its thresholds (the same settings as on the
+Settings page, applied to the last scan at once, with **Default** to reset them), then the
+list down the full page. Disenchant's title bar also has **Show items I can't disenchant
+yet**. The Watchlist's **Add item** row runs along the bottom.
 
 For what MarketWall doesn't do yet, such as your auctions and cancelling, **Blizzard AH** at
 the bottom of the rail switches to the game's window. Its
@@ -379,7 +386,7 @@ Keep: with Keep 10, 6 in the bank and 8 in your bags, Sell offers 4. Keep All of
 - Each bag slot shows the units you could sell, and a lock marks an item with a keep rule.
   Items with nothing to sell move to a dimmed **Kept · not for sale** group at the bottom;
   click one there to change its rule.
-- With an item that has a rule selected, the line under Price each starts "Keeping 10 (6 in
+- With an item that has a rule selected, the title bar says "you have 8 · keep 10 (6 in
   bank) · 4 to sell". Quantity starts at the units to sell; posting more asks first, saying
   it dips into the units you keep.
 - Right-click any bag item for its rule: **Never sell (keep all)**, **Keep...** or **Keep and

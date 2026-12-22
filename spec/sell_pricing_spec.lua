@@ -291,6 +291,29 @@ describe("Sell page pricing", function()
       assert.equal("-15c", text[1])
       assert.truthy(a.net:find("^|cffe06060"))
     end)
+
+    it("gives the deposit for its card", function()
+      local _, a = Answer(205, 92, 2760, 40)
+      assert.equal("27s 60c", Plain(a.deposit))
+    end)
+  end)
+
+  describe("title bar sub line", function()
+    it("says how many you have, keep and can sell", function()
+      assert.equal("you have 12 · keep 4 · 8 to sell", P.SubLine(12, 4, 0, 8))
+    end)
+
+    it("counts the bank's units in what you keep", function()
+      assert.equal("you have 2 · keep 10 (6 in bank) · 0 to sell", P.SubLine(2, 10, 6, 0))
+    end)
+
+    it("says all for a rule that keeps every unit", function()
+      assert.equal("you have 5 · keep all · 0 to sell", P.SubLine(5, ns.Shopping.ALL, 0, 0))
+    end)
+
+    it("gives only the count without a keep rule", function()
+      assert.equal("you have 12", P.SubLine(12, nil, 0, 12))
+    end)
   end)
 
   describe("outlet line", function()
