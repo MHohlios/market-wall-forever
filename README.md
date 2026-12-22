@@ -118,8 +118,20 @@ Drag the window by its header to move it; it opens where you left it.
 The four list pages, Watchlist, Snipes, Dips and Disenchant, share one layout: a title bar
 with the list's count and, at the right, its thresholds (the same settings as on the
 Settings page, applied to the last scan at once, with **Default** to reset them), then the
-list down the full page. Disenchant's title bar also has **Show items I can't disenchant
-yet**. The Watchlist's **Add item** row runs along the bottom.
+list down the full page. The count reads "2 of 12 to buy" on the Watchlist, "7 of 212 under
+their wall" on Snipes and "3 of 9 under their normal price" on Dips: the rows shown out of
+the watchlist or the last full scan's list. Disenchant's title bar also has **Show items I
+can't disenchant yet**. The Watchlist's **Add item** row runs along the bottom.
+
+Click a row for the item's page. Its title bar leads back to the page you came from
+("< Snipes"), names the item with its wall, median and how many you have, and holds
+**Refresh**, **Add to watchlist** (or **Stop watching**) and **Sell**. On the left are the
+price history chart with its 7 days / 30 days / All switch and stats line, **Buy below** and
+**Sell at**, and the item's notes: its normal range, break-even and profit under your buy
+price, what you bought through MarketWall, and its price by time of day and by day. On the
+right are the price levels listed now, green under your buy price, with the Bait? and Wall
+notes; along the bottom, how many units are under your buy price and what they cost, and the
+gold **Buy all under** (your buy price).
 
 For what MarketWall doesn't do yet, such as your auctions and cancelling, **Blizzard AH** at
 the bottom of the rail switches to the game's window. Its
@@ -278,6 +290,10 @@ lists, a low-data item's name ends with an orange " · N d", and hovering the Wa
 range or Bait Detect's Wall cells shows the item's days of data.
 The setting is held to 1 through 15, the most days of data an item can have. Dips need at least one earlier day to compare against.
 Copies are the units posted at the bait price since it first appeared.
+
+The page's title bar counts the possibly baited items and those seen once. The list runs
+down the left at full height; the selected item's live listings, green at or below your
+price, and the gold action button are on the right.
 
 Click an item to search it. Set **Buy at or below** (it starts at the bait price) and
 choose **Leave bait** or **Buy bait**, then press the action button. Each press does

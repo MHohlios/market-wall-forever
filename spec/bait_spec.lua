@@ -428,8 +428,9 @@ describe("Bait", function()
       pending(true)
 
       ns.R().bait[ID] = nil                       -- a full scan cleared the record
-      page.take.scripts.OnClick()                 -- Buy bait, then back to Leave bait: re-plans
-      page.leave.scripts.OnClick()
+      local leave, take = page.mode.buttons[1], page.mode.buttons[2]
+      take.scripts.OnClick(take)                  -- Buy bait, then back to Leave bait: re-plans
+      leave.scripts.OnClick(leave)
 
       ns.BaitPress()
       assert.same({ { ID, 14 } }, purchases)
@@ -483,7 +484,9 @@ describe("Bait", function()
       assert.same({ { ID, 14 } }, purchases)
     end)
 
-    it("lists rows seen once dimmed, after confirmed rows, and counts both in the status line", function()
+    it("lists rows seen once dimmed, after confirmed rows, and counts both in the status line and title bar", function()
+      local sub
+      function page.bar.sub.SetText(_, text) sub = text end
       ns.R().bait[8] = { p = 10, u = 1, q = 1, w = 100, first = 1, last = 1, seen = 1 }
       ns.R().bait[9] = { p = 20, u = 1, q = 1, w = 100, first = 1, last = 1, seen = 1 }
       local rows = ns.BaitListData()
@@ -491,9 +494,11 @@ describe("Bait", function()
       assert.same({ true, "seen once" }, { rows[2].dim, rows[2].cells[6] })
       ns.RefreshBait()
       assert.equal("1 possibly baited · 2 seen once", ns.ui.statusNote)
+      assert.equal("1 possibly baited · 2 seen once", sub)
       ns.R().bait[ID] = nil
       ns.RefreshBait()
       assert.equal("2 seen once", ns.ui.statusNote)
+      assert.equal("2 seen once", sub)
     end)
   end)
 

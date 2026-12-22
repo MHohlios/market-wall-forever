@@ -1,17 +1,27 @@
 -- MarketWall: the Bait Detect page.
--- Left: commodities that look baited. Right: the selected item's live listings and one action
--- button. Each press of the button (or its key binding) does exactly one search or one buy.
+-- Title bar: Bait and its count. Left: commodities that look baited, at full height. Right: the
+-- selected item's live listings and one gold action button. Each press of the button (or its
+-- key binding) does exactly one search or one buy.
 local _, ns = ...
 local W, B = ns.Wall, ns.Bait
 local widgets = ns.widgets
-local MakeButton, MakeText, MakeEdit = widgets.MakeButton, widgets.MakeText, widgets.MakeEdit
+local MakeButton, MakeEdit = widgets.MakeButton, widgets.MakeEdit
+local C = ns.FLAT
 
 local WARN, GREY = ns.COLOR.WARN, ns.COLOR.GREY
-local LIST_WIDTH, RIGHT_X, RIGHT_WIDTH = 420, 432, 350
-local LIST_ROWS, LADDER_ROWS = 15, 8
+-- The page fills the window's page area: the title bar, then the two panels under it
+local BODY_TOP = -widgets.TITLE_BAR_H
+local BODY_HEIGHT = ns.Window.PAGE_H - widgets.TITLE_BAR_H
+local LEFT_WIDTH = 470
+local LIST_WIDTH = LEFT_WIDTH - widgets.SCROLLBAR_W
+local RIGHT_WIDTH = ns.Window.PAGE_W - LEFT_WIDTH
+local LIST_ROWS = 22   -- the list fills the panel above its hint
+local LADDER_ROWS = 9
+-- The right panel from the top: the item, its stats, the listings and their "1–9 of N", then
+-- the controls
+local LADDER_TOP, CONTROLS_TOP = -72, -296
 local SEARCHES_SHOWN_LIMIT = 100
 local BINDING = "MARKETWALL_BAIT_ACTION"
-local UNDER_TINT = { 0.31, 0.76, 0.42, 0.10 }
 
 -- Names shown in Key Bindings for the binding in Bindings.xml
 BINDING_HEADER_MARKETWALL = "MarketWall"
@@ -229,38 +239,20 @@ local function EmptyText()
     ns.Round(ns.Bait.MinUnder(ns.Cfg("baitMinUnder")) * 100)))
 end
 
+-- The live listings, the bait level in orange and the levels at or under your price in green
 local function DrawLadder(id, held, wall)
   local record, threshold = Record(id), thresholds[id]
-  local ladder = held and held.ladder or {}
-  for i = 1, LADDER_ROWS do
-    local line, level = page.ladder[i], ladder[i]
-    if level then
-      local note, color = "", ""
-      if record and level.p == record.p then
-        note = "bait " .. B.LevelNote(record)
-        color = WARN
-      elseif wall and level.p == wall then
-        note = GREY .. "wall|r"
-      end
-      line.price:SetText(color .. ns.Money(level.p) .. "|r")
-      line.units:SetText(color .. level.q .. "|r")
-      line.note:SetText(color .. note .. "|r")
-      if threshold and level.p <= threshold then
-        line.bg:SetColorTexture(UNDER_TINT[1], UNDER_TINT[2], UNDER_TINT[3], UNDER_TINT[4])
-      else
-        line.bg:SetColorTexture(0, 0, 0, 0)
-      end
-      line:Show()
-    elseif i == 1 then
-      line.price:SetText(GREY .. (held and "Nothing listed" or "Not searched yet") .. "|r")
-      line.units:SetText("")
-      line.note:SetText("")
-      line.bg:SetColorTexture(0, 0, 0, 0)
-      line:Show()
-    else
-      line:Hide()
+  local rows = {}
+  for i, level in ipairs(held and held.ladder or {}) do
+    local price, units, note = ns.Money(level.p), tostring(level.q), ""
+    if record and level.p == record.p then
+      price, units, note = WARN .. price .. "|r", WARN .. units .. "|r", WARN .. "bait " .. B.LevelNote(record) .. "|r"
+    elseif wall and level.p == wall then
+      note = GREY .. "wall|r"
     end
+    rows[i] = { cells = { price, units, note }, buyLevel = threshold and level.p <= threshold }
   end
+  page.ladder:SetData(rows, held and "Nothing listed" or "Not searched yet")
 end
 
 local function DrawDetail()
@@ -299,8 +291,7 @@ local function DrawDetail()
   end
 
   if not page.threshold:HasFocus() then page.threshold:SetText(thresholds[id] and ns.MoneyText(thresholds[id]) or "") end
-  page.leave:SetChecked(not buyBait[id])
-  page.take:SetChecked(buyBait[id] and true or false)
+  page.mode:Select(buyBait[id] and "take" or "leave")
   UpdateButton()
 end
 
@@ -321,6 +312,7 @@ function ns.RefreshBait()
   end
   local seenOnce = #data - confirmed
   ns.ui.statusNote = StatusNote(confirmed, seenOnce)
+  page.bar.sub:SetText(ns.ui.statusNote or "")
   page.hint:SetText(seenOnce > 0 and SEEN_ONCE_HINT or COPIES_HINT)
   page.list:SetData(data, EmptyText())
   DrawDetail()
@@ -329,27 +321,18 @@ end
 -------------------------------------------------------------------------------
 -- Building
 -------------------------------------------------------------------------------
-local function BuildLadder(parent, y)
-  local header = MakeText(parent, "GameFontNormalSmall")
-  header:SetPoint("TOPLEFT", 0, y)
-  header:SetText("Price                         Units        Note")
-  local lines = {}
-  for i = 1, LADDER_ROWS do
-    local line = CreateFrame("Frame", nil, parent)
-    line:SetSize(RIGHT_WIDTH, 16)
-    line:SetPoint("TOPLEFT", 0, y - 2 - i * 16)
-    line.bg = line:CreateTexture(nil, "BACKGROUND")
-    line.bg:SetAllPoints()
-    line.price = MakeText(line, "GameFontHighlightSmall")
-    line.price:SetPoint("LEFT", 4, 0)
-    line.units = MakeText(line, "GameFontHighlightSmall", "RIGHT")
-    line.units:SetPoint("LEFT", 150, 0)
-    line.units:SetWidth(50)
-    line.note = MakeText(line, "GameFontHighlightSmall")
-    line.note:SetPoint("LEFT", 218, 0)
-    lines[i] = line
-  end
-  return lines
+local function BuildLadder(parent)
+  local width = RIGHT_WIDTH - widgets.SCROLLBAR_W
+  local ladder = widgets.CreateList(parent, LADDER_ROWS)
+  ladder:SetPoint("TOPLEFT", 0, LADDER_TOP)
+  ladder:SetSize(width, widgets.ListHeight(LADDER_ROWS))
+  ladder:SetColumns({
+    { "Price", 130, nil, "Each price level listed right now, cheapest first. Green: at or below your price." },
+    { "Units", 70, "RIGHT", "Units listed at this price." },
+    { "Note", width - 16 - 200, nil },
+  })
+  ladder.empty:SetWidth(width - 20)
+  return ladder
 end
 
 local function SaveThreshold(box)
@@ -359,62 +342,48 @@ local function SaveThreshold(box)
   Replan()
 end
 
+-- Text across the right panel, PAD in from each side
+local PAD = 12
+local function PanelText(parent, font, y, color)
+  local text = widgets.ColorText(parent, font, color or C.text)
+  text:SetPoint("TOPLEFT", PAD, y)
+  text:SetWidth(RIGHT_WIDTH - 2 * PAD)
+  return text
+end
+
 local function BuildDetail(parent)
   local detail = CreateFrame("Frame", nil, parent)
-  detail:SetPoint("TOPLEFT", RIGHT_X, -50)
-  detail:SetSize(RIGHT_WIDTH, 440)
+  detail:SetAllPoints()
 
-  page.title = MakeText(detail, "GameFontNormal")
-  page.title:SetPoint("TOPLEFT", 0, -2)
-  page.title:SetWidth(RIGHT_WIDTH)
+  page.title = PanelText(detail, "GameFontNormal", -8)
   page.title:SetWordWrap(false)
-  page.stats = MakeText(detail, "GameFontHighlightSmall")
-  page.stats:SetPoint("TOPLEFT", 0, -22)
-  page.stats:SetWidth(RIGHT_WIDTH)
+  page.stats = PanelText(detail, "GameFontHighlightSmall", -28)
   page.stats:SetSpacing(2)
 
-  page.ladder = BuildLadder(detail, -54)
-  page.blocked = MakeText(detail, "GameFontHighlightSmall")
-  page.blocked:SetPoint("TOPLEFT", 0, -202)
-  page.blocked:SetWidth(RIGHT_WIDTH)
+  page.ladder = BuildLadder(detail)
+  page.blocked = PanelText(detail, "GameFontHighlightSmall", CONTROLS_TOP)
 
-  local label = MakeText(detail, "GameFontNormalSmall")
-  label:SetPoint("TOPLEFT", 0, -234)
+  local label = widgets.ColorText(detail, "GameFontHighlightSmall", C.muted)
+  label:SetPoint("TOPLEFT", PAD, CONTROLS_TOP - 36)
   label:SetText("Buy at or below")
   page.threshold = MakeEdit(detail, 90)
   page.threshold:SetPoint("LEFT", label, "RIGHT", 10, 0)
   page.threshold:SetScript("OnEnterPressed", SaveThreshold)
-  local hint = MakeText(detail, "GameFontDisableSmall")
-  hint:SetPoint("LEFT", page.threshold, "RIGHT", 8, 0)
-  hint:SetText("Starts at the bait price. Press Enter.")
+  page.mode = widgets.MakeSwitch(detail, { { key = "leave", label = "Leave bait" }, { key = "take", label = "Buy bait" } }, function(key)
+    if selectedID then buyBait[selectedID] = (key == "take") or nil end
+    Replan()
+  end)
+  page.mode:SetPoint("TOPRIGHT", -PAD, CONTROLS_TOP - 31)
+  PanelText(detail, "GameFontHighlightSmall", CONTROLS_TOP - 56, C.faint):SetText("Starts at the bait price. Press Enter.")
 
-  local function Radio(text, x, isBuy)
-    local radio = CreateFrame("CheckButton", nil, detail, "UIRadioButtonTemplate")
-    radio:SetPoint("TOPLEFT", x, -256)
-    radio:SetScript("OnClick", function()
-      if selectedID then buyBait[selectedID] = isBuy or nil end
-      Replan()
-    end)
-    local radioLabel = MakeText(detail, "GameFontHighlightSmall")
-    radioLabel:SetPoint("LEFT", radio, "RIGHT", 4, 0)
-    radioLabel:SetText(text)
-    return radio
-  end
-  page.leave = Radio("Leave bait", 0, false)
-  page.take = Radio("Buy bait", 110, true)
-
-  page.action = MakeButton(detail, "", RIGHT_WIDTH)
+  page.action = MakeButton(detail, "", RIGHT_WIDTH - 2 * PAD, true)
   page.action:SetHeight(34)
-  page.action:SetPoint("TOPLEFT", 0, -282)
+  page.action:SetPoint("TOPLEFT", PAD, CONTROLS_TOP - 76)
   page.action:SetScript("OnClick", ns.BaitPress)
 
-  page.readout = MakeText(detail, "GameFontDisableSmall")
-  page.readout:SetPoint("TOPLEFT", 0, -322)
-  page.readout:SetWidth(RIGHT_WIDTH)
+  page.readout = PanelText(detail, "GameFontHighlightSmall", CONTROLS_TOP - 118, C.dim)
 
-  local note = MakeText(detail, "GameFontNormalSmall")
-  note:SetPoint("TOPLEFT", 0, -352)
-  note:SetWidth(RIGHT_WIDTH)
+  local note = PanelText(detail, "GameFontNormalSmall", CONTROLS_TOP - 152)
   note:SetText(WARN .. "Press the key yourself. Turbo keys, auto-clickers and macro software can get your account banned. MarketWall never searches or buys on its own.|r")
 
   -- the waiting countdown and the searches readout change every second
@@ -429,28 +398,46 @@ local function BuildDetail(parent)
   return detail
 end
 
-function ns.BuildBaitPage(parent)
-  page = CreateFrame("Frame", nil, parent)
-  page:SetPoint("TOPLEFT", 0, -widgets.CONTENT_DROP)
-  page:SetPoint("BOTTOMRIGHT")
+local function Panel(x, width)
+  local panel = CreateFrame("Frame", nil, page)
+  panel:SetPoint("TOPLEFT", x, BODY_TOP)
+  panel:SetSize(width, BODY_HEIGHT)
+  return panel
+end
 
-  page.list = widgets.CreateList(page, LIST_ROWS)
-  page.list:SetPoint("TOPLEFT", 0, -50)
+-- The suspected bait at full height, with the hint along the bottom
+local function BuildList()
+  local left = Panel(0, LEFT_WIDTH)
+  widgets.Edge(left, "RIGHT")
+  local rest = 0
+  for c = 2, #COLUMNS do rest = rest + COLUMNS[c][2] end
+  COLUMNS[1][2] = LIST_WIDTH - 16 - rest   -- the Item column takes what the others leave
+  page.list = widgets.CreateList(left, LIST_ROWS)
+  page.list:SetPoint("TOPLEFT")
   page.list:SetSize(LIST_WIDTH, widgets.ListHeight(LIST_ROWS))
   page.list:SetColumns(COLUMNS)
   page.list.empty:SetWidth(LIST_WIDTH - 20)
   page.list.onClick = function(entry) Select(entry.id) end
 
-  page.hint = MakeText(page, "GameFontDisableSmall")
-  page.hint:SetPoint("TOPLEFT", page.list, "BOTTOMLEFT", 8, -2)
-  page.hint:SetWidth(LIST_WIDTH - 90)   -- leaves the list's "1–15 of N" its room on the right
+  local foot = widgets.FootBar(left)
+  page.hint = widgets.ColorText(foot, "GameFontHighlightSmall", C.faint)
+  page.hint:SetPoint("LEFT", PAD, 0)
+  page.hint:SetPoint("RIGHT", -PAD, 0)
   page.hint:SetText(COPIES_HINT)
+end
 
-  page.pick = MakeText(page, "GameFontDisable", "CENTER")
-  page.pick:SetPoint("TOPLEFT", RIGHT_X, -160)
-  page.pick:SetWidth(RIGHT_WIDTH)
+function ns.BuildBaitPage(parent)
+  page = CreateFrame("Frame", nil, parent)
+  page:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
+  page:SetPoint("BOTTOMRIGHT")
+  page.bar = widgets.TitleBar(page, "Bait")
+  BuildList()
+
+  local right = Panel(LEFT_WIDTH, RIGHT_WIDTH)
+  page.pick = widgets.ColorText(right, "GameFontHighlight", C.faint, "CENTER")
+  page.pick:SetPoint("LEFT", PAD, 0)
+  page.pick:SetPoint("RIGHT", -PAD, 0)
   page.pick:SetText("Click an item on the left to search its live auctions.")
-
-  page.detail = BuildDetail(page)
+  page.detail = BuildDetail(right)
   return page
 end

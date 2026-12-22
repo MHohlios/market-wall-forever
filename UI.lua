@@ -6,10 +6,9 @@ local ui = { view = "watch", limits = {}, sort = { snipes = { col = 6, desc = tr
 ns.ui = ui
 
 local ROWS, ROW_H = 22, 20   -- ROWS: the list pages' rows, the page area's full height
--- Pages start CONTENT_TOP below their frame's top: page frames CONTENT_DROP down, their
--- contents about 50 further. Window.lua lifts that frame so the first rows sit under its header.
-local CONTENT_DROP = 6
-local CONTENT_TOP = 50 + CONTENT_DROP
+-- Settings and Crafting, not yet redrawn, start their contents CONTENT_TOP below the frame
+-- they are built on. Window.lua lifts that frame so their first rows sit under its header.
+local CONTENT_TOP = 56
 local BUY, GAIN, WARN, GREY, LABEL = ns.COLOR.BUY, ns.COLOR.GAIN, ns.COLOR.WARN, ns.COLOR.GREY, ns.COLOR.LABEL
 
 -------------------------------------------------------------------------------
@@ -162,6 +161,7 @@ end
 -- page's controls at the right, each added with bar:AddRight(control, gap) to the left of the
 -- last, gap (TITLE_GAP by default) apart
 local TITLE_BAR_H, TITLE_PAD, TITLE_GAP = 38, 14, 6
+local MIN_SUB_W = 60   -- the sub line hides when a long title leaves it less
 local function TitleBar(parent, title)
   local bar = CreateFrame("Frame", nil, parent)
   bar:SetPoint("TOPLEFT")
@@ -184,7 +184,30 @@ local function TitleBar(parent, title)
     end
     last = control
   end
+  -- Sets a title anchored 8 after the control after: a long one ends gap short of the control
+  -- before, cut short, and the sub line gives way to it when that leaves it under MIN_SUB_W
+  function bar.FitTitle(self, text, after, before, gap)
+    self.title:SetWidth(0)   -- unbounded, so the text measures its full width
+    self.title:SetText(text)
+    local left, right = after:GetRight(), before:GetLeft()
+    local room = left and right and right - left - 8 - gap
+    local width = room and math.min(self.title:GetStringWidth(), room)
+    if width then self.title:SetWidth(width) end
+    self.sub:SetShown(not room or room - width >= MIN_SUB_W)
+  end
   return bar
+end
+
+-- A page's or panel's bottom strip, across the bottom of parent, with a line along its top
+local FOOT_BAR_H = 34
+local function FootBar(parent)
+  local foot = CreateFrame("Frame", nil, parent)
+  foot:SetPoint("BOTTOMLEFT")
+  foot:SetPoint("BOTTOMRIGHT")
+  foot:SetHeight(FOOT_BAR_H)
+  Fill(foot, C.bar)
+  Edge(foot, "TOP")
+  return foot
 end
 
 -- Blizzard's top tab, sized to its label. Tabs are views; actions stay buttons.
@@ -1057,15 +1080,25 @@ ns.widgets = {
   MakeButton = MakeButton, MakeText = MakeText, MakeEdit = MakeEdit, ShowTip = ShowTip, HideTip = HideTip,
   OnLinkInsert = OnLinkInsert, CreateList = CreateList, ShortAge = ShortAge, MakeTabRow = MakeTabRow, SelectTab = SelectTab, MakeSwitch = MakeSwitch, FitText = FitText, CreateChart = CreateChart, ShowMenu = ShowMenu, Prompt = Prompt, Confirm = Confirm,
   MakeDropdown = MakeDropdown, SetPlaceholder = SetPlaceholder, ListHeight = function(rows) return 22 + rows * ROW_H end,
-  CONTENT_DROP = CONTENT_DROP,
   SetColor = SetColor, Fill = Fill, Border = Border, Edge = Edge, ColorText = ColorText, MakeToggle = MakeToggle,
-  PanelTitle = PanelTitle, TitleBar = TitleBar, TITLE_BAR_H = TITLE_BAR_H, SCROLLBAR_W = SCROLLBAR_W,
+  PanelTitle = PanelTitle, TitleBar = TitleBar, FootBar = FootBar, TITLE_BAR_H = TITLE_BAR_H, SCROLLBAR_W = SCROLLBAR_W,
   CreateScrollBar = CreateScrollBar,
 }
 
 -------------------------------------------------------------------------------
 -- Item page
+-- Title bar: back to the page it came from, the item, its wall, median and how many you have,
+-- and at the right Refresh, the watch button and Sell.
+-- Left: the price history chart with its stats line, your limits, then the item's notes.
+-- Right: the price levels listed now, and along the bottom what is under your buy price with
+-- the gold Buy all button.
 -------------------------------------------------------------------------------
+local ITEM_LEFT_W = 470
+local ITEM_TITLE_Y, ITEM_VIEW_TOP, ITEM_CHART_H = -8, -24, 200
+local ITEM_LIMITS_TOP = ITEM_VIEW_TOP - ITEM_CHART_H - 30   -- under the chart's stats line
+local ITEM_LEVEL_ROWS = 21   -- the rows fill the panel above its foot
+local BACK_W = 90
+
 local function Limits(id)
   local entry = ns.R().watch[id]
   if entry then return entry end
@@ -1081,6 +1114,35 @@ local function Limits(id)
   return l
 end
 
+-- The back button: "< Snipes", naming the page by its rail entry
+function ui.BackLabel(view)
+  local rail = { ns.Window.RAIL_BOTTOM }
+  for _, group in ipairs(ns.Window.RAIL) do
+    for _, entry in ipairs(group.pages) do rail[#rail + 1] = entry end
+  end
+  for _, entry in ipairs(rail) do
+    if entry.key == view then return "< " .. entry.label end
+  end
+end
+
+-- The title bar's sub line: "Wall 71s · median 69s · you have 40"
+function ui.ItemSubLine(wall, stats, have)
+  local parts = { wall and ("Wall " .. ns.Money(wall)) or "No wall" }
+  if stats.n > 0 then parts[#parts + 1] = "median " .. ns.Money(stats.median) end
+  parts[#parts + 1] = "you have " .. have
+  return table.concat(parts, " · ")
+end
+
+-- The listings' foot: "20 units under your buy price · 7g 62s", or why there is no count
+function ui.UnderBuyLine(held, buy)
+  if not held then return "" end
+  if held.kind == "scan" then return GREY .. "From the last full scan. Refresh first.|r" end
+  if not buy then return "" end
+  local units, cost = W.UnitsUnder(held.ladder, buy)
+  if units == 0 then return "Nothing is listed under your buy price." end
+  return string.format("%d unit%s under your buy price · %s", units, units == 1 and "" or "s", ns.Money(cost))
+end
+
 local function RefreshItem()
   local page, id = ui.item, ui.itemID
   if not id then return end
@@ -1091,52 +1153,30 @@ local function RefreshItem()
   local watched = ns.IsWatched(id)
 
   page.icon:SetTexture(ns.Icon(id))
-  page.title:SetText(ns.ColorName(id))
+  page.bar:FitTitle(ns.ColorName(id), page.icon, page.refresh, 16)   -- a long name ends before Refresh
+  page.back:SetText(ui.BackLabel(ui.lastList or "watch"))
   page.watch:SetText(watched and "Stop watching" or "Add to watchlist")
   page.buyButton:SetEnabled(ns.CanTrade())
   page.refresh:SetEnabled(ns.CanTrade())
   if not page.buy:HasFocus() then page.buy:SetText(limits.buy and ns.MoneyText(limits.buy) or "") end
   if not page.sell:HasFocus() then page.sell:SetText(limits.sell and ns.MoneyText(limits.sell) or "") end
 
-  local wall, minPrice, total
+  local wall
   if held and held.total > 0 then
-    wall, minPrice = W.Compute(held.ladder, held.total, ns.Cfg("wallShare"), ns.Cfg("wallMinUnits"))
-    total = held.total
+    wall = W.Compute(held.ladder, held.total, ns.Cfg("wallShare"), ns.Cfg("wallMinUnits"))
   end
+  page.bar.sub:SetText(ui.ItemSubLine(wall, stats, ns.Shopping.Have(id)))
 
-  -- listings
-  for i = 1, #page.ladder do
-    local line = page.ladder[i]
-    local tier = held and held.ladder[i]
-    if tier then
-      local text = string.format("%s   x %d", ns.Money(tier.p), tier.q)
-      if limits.buy and tier.p < limits.buy then
-        text = text .. BUY .. "  under buy price|r"
-      elseif wall and tier.p == wall then
-        text = text .. LABEL .. "  wall|r"
-      end
-      line:SetText(text)
-    elseif i == 1 then
-      line:SetText(GREY .. (held and "Nothing listed" or "Not scanned yet") .. "|r")
-    else
-      line:SetText("")
-    end
-  end
-  if held and #held.ladder > #page.ladder then
-    page.more:SetText(GREY .. string.format("and %d more price levels", #held.ladder - #page.ladder) .. "|r")
-  else
-    page.more:SetText("")
-  end
+  -- listings: the levels under your buy price in green, with the wall's and bait's notes
+  local rows = ns.SellPricing.ListingRows(held and held.ladder, wall, ns.R().bait[id])
+  for _, row in ipairs(rows) do row.buyLevel = limits.buy and row.price < limits.buy end
+  page.levels:SetData(rows, held and "Nothing listed right now." or "Not scanned yet. Press Refresh with the auction house open.")
+  page.levelsTitle:SetTitle(held and ("Listed now · " .. held.total .. " units") or "Listed now")
+  page.levelsAge:SetText(held and (GREY .. (held.kind == "scan" and "full scan, " or "live, ") .. ns.Ago(held.t) .. "|r") or "")
+  page.underBuy:SetText(ui.UnderBuyLine(held, limits.buy))
 
-  -- facts
+  -- notes
   local lines = {}
-  if wall then
-    local age = ""
-    if held.t and time() - held.t > 120 then age = GREY .. "   (" .. ns.Ago(held.t) .. ")|r" end
-    lines[#lines + 1] = string.format("Wall price %s    Lowest listing %s    Supply %d units", ns.Money(wall), ns.Money(minPrice), total) .. age
-  else
-    lines[#lines + 1] = GREY .. "No current listings loaded. Press Refresh with the auction house open.|r"
-  end
   local lowData = ns.LowDataText(ns.DaysOfData(id))
   if lowData then lines[#lines + 1] = WARN .. lowData .. "|r" end
   if stats.n > 0 then
@@ -1147,17 +1187,12 @@ local function RefreshItem()
   if held and limits.buy and held.kind ~= "scan" then
     local units, cost = W.UnitsUnder(held.ladder, limits.buy)
     if units > 0 then
-      local each = cost / units
-      local text = string.format("%sUnder your buy price: %d units for %s|r    Break-even resale %s", BUY, units, ns.Money(cost), ns.Money(math.ceil(each / (1 - cut))))
+      local text = "Under your buy price: break-even resale " .. ns.Money(math.ceil(cost / units / (1 - cut)))
       if limits.sell then
         text = text .. string.format("    Profit at sell price %s", ns.Money(units * limits.sell * (1 - cut) - cost))
       end
       lines[#lines + 1] = text
-    else
-      lines[#lines + 1] = "Nothing is listed under your buy price."
     end
-  elseif held and held.kind == "scan" then
-    lines[#lines + 1] = GREY .. "Listings are from the last full scan. Press Refresh before buying.|r"
   end
   local pos = ns.R().pos[id]
   if pos and pos.qty > 0 then
@@ -1182,7 +1217,7 @@ local function RefreshItem()
     .. GREY .. "    (needs 3 scans per slot; blue is cheaper than normal)|r"
   page.facts:SetText(table.concat(lines, "\n"))
 
-  page.chart:Draw(ns.Series(id), limits.buy, limits.sell, stats)
+  page.view:SetItem(id, limits.buy, limits.sell)
 end
 
 local function SaveLimit(field, box)
@@ -1199,70 +1234,125 @@ local function SaveLimit(field, box)
   RefreshItem()
 end
 
-local function BuildItemPage(parent)
-  local page = CreateFrame("Frame", nil, parent)
-  page:SetAllPoints()
-  page.back = MakeButton(page, "< Back", 70)
-  page.back:SetPoint("TOPLEFT", 8, -52)
-  page.back:SetScript("OnClick", function() ui.Show(ui.lastList or "watch") end)
-  page.icon = page:CreateTexture(nil, "ARTWORK")
-  page.icon:SetSize(22, 22)
-  page.icon:SetPoint("LEFT", page.back, "RIGHT", 12, 0)
-  page.title = MakeText(page, "GameFontNormalLarge")
-  page.title:SetPoint("LEFT", page.icon, "RIGHT", 8, 0)
+local function ItemPanel(page, x, width)
+  local panel = CreateFrame("Frame", nil, page)
+  panel:SetPoint("TOPLEFT", x, -TITLE_BAR_H)
+  panel:SetSize(width, ns.Window.PAGE_H - TITLE_BAR_H)
+  return panel
+end
 
-  page.chart = CreateChart(page)
-  page.chart:SetPoint("TOPLEFT", 70, -84)
+local function ItemPanelTitle(panel, text, y)
+  local title = PanelTitle(panel)
+  title:SetPoint("TOPLEFT", 12, y or ITEM_TITLE_Y)
+  title:SetTitle(text)
+  return title
+end
 
-  page.facts = MakeText(page, "GameFontHighlightSmall")
-  page.facts:SetPoint("TOPLEFT", 12, -322)
-  page.facts:SetWidth(530)
-  page.facts:SetSpacing(3)
+local function Label(parent, text)
+  local label = ColorText(parent, "GameFontHighlightSmall", C.muted)
+  label:SetText(text)
+  return label
+end
 
-  local right = 560
-  local heading = MakeText(page, "GameFontNormalSmall")
-  heading:SetPoint("TOPLEFT", right, -82)
-  heading:SetText("Listings right now")
-  page.ladder = {}
-  for i = 1, 10 do
-    local line = MakeText(page, "GameFontHighlightSmall")
-    line:SetPoint("TOPLEFT", right, -82 - i * 16)
-    line:SetWidth(225)
-    line:SetWordWrap(false)
-    page.ladder[i] = line
-  end
-  page.more = MakeText(page, "GameFontDisableSmall")
-  page.more:SetPoint("TOPLEFT", right, -82 - 11 * 16)
+-- The price history chart with its stats line, your limits under it, then the item's notes
+local function BuildItemHistory(page)
+  local left = ItemPanel(page, 0, ITEM_LEFT_W)
+  Edge(left, "RIGHT")
+  ItemPanelTitle(left, "Price history")
+  local function BesideTitle(switch) switch:SetPoint("TOPRIGHT", left, "TOPRIGHT", -12, ITEM_TITLE_Y + 4) end
+  page.view = ns.PriceView.CreateView(left, {
+    width = ITEM_LEFT_W - 20, chartHeight = ITEM_CHART_H, ranges = true, placeRanges = BesideTitle, statsLine = true,
+  })
+  page.view:SetPoint("TOPLEFT", 8, ITEM_VIEW_TOP)
 
-  local buyLabel = MakeText(page, "GameFontNormalSmall")
-  buyLabel:SetPoint("TOPLEFT", right, -278)
-  buyLabel:SetText("Buy below")
-  page.buy = MakeEdit(page, 90)
-  page.buy:SetPoint("TOPLEFT", right + 4, -294)
+  ItemPanelTitle(left, "Your limits", ITEM_LIMITS_TOP)
+  local buyLabel = Label(left, "Buy below")
+  buyLabel:SetPoint("TOPLEFT", 12, ITEM_LIMITS_TOP - 24)
+  page.buy = MakeEdit(left, 90)
+  page.buy:SetPoint("LEFT", buyLabel, "RIGHT", 8, 0)
   page.buy:SetScript("OnEnterPressed", function(self) SaveLimit("buy", self) end)
-  local sellLabel = MakeText(page, "GameFontNormalSmall")
-  sellLabel:SetPoint("TOPLEFT", right + 115, -278)
-  sellLabel:SetText("Sell at")
-  page.sell = MakeEdit(page, 90)
-  page.sell:SetPoint("TOPLEFT", right + 119, -294)
+  local sellLabel = Label(left, "Sell at")
+  sellLabel:SetPoint("LEFT", page.buy, "RIGHT", 20, 0)
+  page.sell = MakeEdit(left, 90)
+  page.sell:SetPoint("LEFT", sellLabel, "RIGHT", 8, 0)
   page.sell:SetScript("OnEnterPressed", function(self) SaveLimit("sell", self) end)
-  local hint = MakeText(page, "GameFontDisableSmall")
-  hint:SetPoint("TOPLEFT", right, -318)
-  hint:SetWidth(225)
+  local hint = ColorText(left, "GameFontHighlightSmall", C.faint)
+  hint:SetPoint("TOPLEFT", 12, ITEM_LIMITS_TOP - 42)
   hint:SetText("Type a price like 80c or 1s 20c, then press Enter.")
 
-  page.buyButton = MakeButton(page, "Buy all under buy price", 220)
-  page.buyButton:SetPoint("TOPLEFT", right, -350)
+  -- the chart's legend, which the view hides, heads the notes: it names the limits' lines
+  local legend = page.view.chart.legend
+  legend:ClearAllPoints()
+  legend:SetPoint("TOPLEFT", left, "TOPLEFT", 12, ITEM_LIMITS_TOP - 64)
+  legend:SetWidth(ITEM_LEFT_W - 24)
+  legend:Show()
+  page.facts = MakeText(left, "GameFontHighlightSmall")
+  page.facts:SetPoint("TOPLEFT", legend, "BOTTOMLEFT", 0, -8)
+  page.facts:SetWidth(ITEM_LEFT_W - 24)
+  page.facts:SetSpacing(3)
+end
+
+-- The price levels listed now, and along the bottom what is under your buy price
+local function BuildItemListings(page)
+  local width = ns.Window.PAGE_W - ITEM_LEFT_W
+  local right = ItemPanel(page, ITEM_LEFT_W, width)
+  page.levelsTitle = ItemPanelTitle(right, "Listed now")
+  page.levelsAge = MakeText(right, "GameFontHighlightSmall", "RIGHT")
+  page.levelsAge:SetPoint("TOPRIGHT", -12, ITEM_TITLE_Y)
+
+  local listWidth = width - SCROLLBAR_W
+  page.levels = CreateList(right, ITEM_LEVEL_ROWS)
+  page.levels:SetPoint("TOPLEFT", 0, ITEM_VIEW_TOP)
+  page.levels:SetSize(listWidth, ns.widgets.ListHeight(ITEM_LEVEL_ROWS))
+  page.levels:SetColumns({
+    { "Price each", 96, nil, "Each price level listed right now, cheapest first. Green: under your buy price." },
+    { "Units", 56, "RIGHT", "Units listed at this price." },
+    { "Running total", 90, "RIGHT", "Units listed at this price or cheaper." },
+    { "", listWidth - 16 - 242, "RIGHT", cellTip = true },
+  })
+  page.levels.empty:SetWidth(listWidth - 20)
+
+  local foot = FootBar(right)
+  page.buyButton = MakeButton(foot, "Buy all under", 96, true)   -- short, so the line beside it fits
+  page.buyButton:SetPoint("RIGHT", -12, 0)
   page.buyButton:SetScript("OnClick", function()
     if ui.itemID then ns.BuyUnder(ui.itemID, Limits(ui.itemID).buy) end
   end)
-  page.refresh = MakeButton(page, "Refresh", 105)
-  page.refresh:SetPoint("TOPLEFT", right, -376)
+  page.underBuy = ColorText(foot, "GameFontHighlightSmall", C.dim)
+  page.underBuy:SetPoint("LEFT", 12, 0)
+  page.underBuy:SetPoint("RIGHT", page.buyButton, "LEFT", -10, 0)
+end
+
+-- The back button, the item and its sub line, and at the right Refresh, the watch button and Sell
+local function BuildItemTitleBar(page)
+  local bar = TitleBar(page, "")
+  page.bar = bar
+  page.back = MakeButton(bar, "", BACK_W)
+  page.back:SetPoint("LEFT", TITLE_PAD, 0)
+  page.back:SetScript("OnClick", function() ui.Show(ui.lastList or "watch") end)
+  page.icon = bar:CreateTexture(nil, "ARTWORK")
+  page.icon:SetSize(22, 22)
+  page.icon:SetPoint("LEFT", page.back, "RIGHT", 10, 0)
+  bar.title:ClearAllPoints()
+  bar.title:SetPoint("LEFT", page.icon, "RIGHT", 8, 0)
+
+  page.sellButton = MakeButton(bar, "Sell", 60)
+  bar:AddRight(page.sellButton)
+  page.sellButton:SetScript("OnClick", function()
+    if ui.itemID then ns.ShowSell(ui.itemID) end
+  end)
+  page.sellButton:SetScript("OnEnter", function(self)
+    ShowTip(self, "Sell", "Opens the Sell page with this item from your bags selected.")
+  end)
+  page.sellButton:SetScript("OnLeave", HideTip)
+  page.watch = MakeButton(bar, "Add to watchlist", 110)
+  bar:AddRight(page.watch)
+  page.refresh = MakeButton(bar, "Refresh", 70)
+  bar:AddRight(page.refresh)
+  bar.sub:SetPoint("RIGHT", page.refresh, "LEFT", -16, 0)   -- a long sub line gives way
   page.refresh:SetScript("OnClick", function()
     if ui.itemID then ns.StartWatchScan({ ui.itemID }) end
   end)
-  page.watch = MakeButton(page, "Add to watchlist", 110)
-  page.watch:SetPoint("LEFT", page.refresh, "RIGHT", 5, 0)
   page.watch:SetScript("OnClick", function()
     local id = ui.itemID
     if not id then return end
@@ -1279,15 +1369,15 @@ local function BuildItemPage(parent)
     end
     RefreshItem()
   end)
-  page.sellButton = MakeButton(page, "Sell", 220)
-  page.sellButton:SetPoint("TOPLEFT", right, -402)
-  page.sellButton:SetScript("OnClick", function()
-    if ui.itemID then ns.ShowSell(ui.itemID) end
-  end)
-  page.sellButton:SetScript("OnEnter", function(self)
-    ShowTip(self, "Sell", "Opens the Sell page with this item from your bags selected.")
-  end)
-  page.sellButton:SetScript("OnLeave", HideTip)
+end
+
+local function BuildItemPage(parent)
+  local page = CreateFrame("Frame", nil, parent)
+  page:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
+  page:SetPoint("BOTTOMRIGHT")
+  BuildItemTitleBar(page)
+  BuildItemHistory(page)
+  BuildItemListings(page)
   return page
 end
 
@@ -1626,15 +1716,22 @@ local function DealsEmptyText(total, noun, noneText, neverText)
     Count(total, noun) .. " in the last full scan; lower the values above to see them.")
 end
 
--- note: the view's own part of the status line, such as its count, which its title bar's sub
--- line shows too
-local function ListView(view, data, emptyText, hint, note)
+-- A list page's title bar sub line: "7 of 212 under their wall", or nothing with nothing to count
+local SUB_LINES = { watch = "to buy", snipes = "under their wall", dips = "under their normal price" }
+function ui.SubLine(view, shown, total)
+  if total == 0 then return "" end
+  return shown .. " of " .. total .. " " .. SUB_LINES[view]
+end
+
+-- note: the view's own part of the status line, such as its count; sub: its title bar's sub
+-- line, note when nil
+local function ListView(view, data, emptyText, hint, note, sub)
   ApplySort(view, data)
   local sort = ui.sort[view]
   ui.list:SetColumns(COLUMNS[view], sort and sort.col, sort and sort.desc)
   ui.list:SetData(data, emptyText)
   ui.hint:SetText(hint)
-  ui.bars[view].sub:SetText(note or "")
+  ui.bars[view].sub:SetText(sub or note or "")
   ui.statusNote = note
 end
 
@@ -1673,10 +1770,13 @@ end
 
 local function RefreshWatch()
   local data = WatchData()
+  local toBuy = 0
+  for _, entry in ipairs(data) do
+    if entry.status == "buy" then toBuy = toBuy + 1 end
+  end
   ListView("watch", data,
     EmptyText("Your watchlist is empty.", "Add items you buy or sell often, and MarketWall tells you when to buy and when to sell."),
-    #data > 0 and "Click a row for its chart and listings." or "")
-  ui.bars.watch.sub:SetText(Count(#data, "item"))
+    #data > 0 and "Click a row for its chart and listings." or "", nil, ui.SubLine("watch", toBuy, #data))
 end
 
 function ns.RefreshUI()
@@ -1705,13 +1805,13 @@ function ns.RefreshUI()
     ListView("snipes", data,
       DealsEmptyText(#ns.snipes, "snipe", "No snipes in the last full scan.", "Run a full scan to look for listings priced under the wall."),
       "Click a row to load live listings before buying. " .. WARN .. "Orange days|r: little data, normal price may be off.",
-      ui.CountOf(#data, #ns.snipes, "snipe"))
+      ui.CountOf(#data, #ns.snipes, "snipe"), ui.SubLine("snipes", #data, #ns.snipes))
   elseif view == "dips" then
     local data = DipData()
     ListView("dips", data,
       DealsEmptyText(#ns.dips, "dip", "No dips in the last full scan.", "Run a full scan. Dips compare today's wall price with each item's own history."),
       "Items need a day of history before they can dip; items sliding for days are left out.",
-      ui.CountOf(#data, #ns.dips, "dip"))
+      ui.CountOf(#data, #ns.dips, "dip"), ui.SubLine("dips", #data, #ns.dips))
   elseif view == "disenchant" then
     RefreshDisenchant()
   end
@@ -1801,7 +1901,6 @@ end
 
 -- The four list pages: a title bar per list, the list down the page, and the Add row and hint
 -- along the bottom
-local ADD_ROW_H = 34
 local function BuildListPage(stage)
   local page = CreateFrame("Frame", nil, stage)
   page:SetPoint("TOPLEFT", 0, -ns.Window.PAGE_TOP)
@@ -1818,12 +1917,7 @@ local function BuildListPage(stage)
   ui.list.onClick = function(entry) ui.ShowItem(entry.id) end
   ui.list.onHeader = HeaderClicked
 
-  local foot = CreateFrame("Frame", nil, page)
-  foot:SetPoint("BOTTOMLEFT")
-  foot:SetPoint("BOTTOMRIGHT")
-  foot:SetHeight(ADD_ROW_H)
-  Fill(foot, C.bar)
-  Edge(foot, "TOP")
+  local foot = FootBar(page)
   ui.hint = ColorText(foot, "GameFontHighlightSmall", C.faint, "RIGHT")
   ui.hint:SetPoint("RIGHT", -14, 0)
 

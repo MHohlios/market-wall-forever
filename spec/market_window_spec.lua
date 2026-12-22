@@ -61,6 +61,7 @@ describe("MarketWall's auction house window", function()
       fire("AUCTION_HOUSE_CLOSED")
     end }
     _G.UIParent, _G.UISpecialFrames, _G.GetMoney = {}, {}, function() return 0 end
+    _G.GetItemCount = function() return 0 end   -- an item page's "you have"
 
     -- Building the window needs frames whose Create* methods return more frames
     local plainFrame = CreateFrame
@@ -76,6 +77,7 @@ describe("MarketWall's auction house window", function()
 
   after_each(function()
     _G.AuctionHouseFrame, _G.C_AuctionHouse, _G.UIParent, _G.UISpecialFrames, _G.GetMoney = nil, nil, nil, nil, nil
+    _G.GetItemCount = nil
   end)
 
   describe("its rail", function()
@@ -361,8 +363,43 @@ describe("MarketWall's auction house window", function()
       _G.C_Item = nil
     end)
 
-    it("counts the watchlist's items", function()
-      assert.equal("0 items", SubOf("watch"))
+    it("counts the watchlist's items to buy, and says nothing of an empty watchlist", function()
+      assert.equal("", SubOf("watch"))
+      ns.R().watch[1], ns.R().watch[2] = { cur = {} }, { cur = {} }
+      ns.WatchStatus = function(id) return id == 1 and "buy" or "normal" end
+      assert.equal("1 of 2 to buy", SubOf("watch"))
+    end)
+
+    it("counts the snipes and dips that pass the thresholds out of the last scan's", function()
+      ns.snipes = { { id = 1, units = 1, discount = 0.5, days = 9 }, { id = 2, units = 1, discount = 0.5, days = 9 } }
+      ns.PassesSnipe = function(snipe) return snipe.id == 1 end
+      assert.equal("1 of 2 under their wall", SubOf("snipes"))
+      ns.dips = { { id = 1, under = 0.3, total = 9, days = 9 } }
+      ns.PassesDip = function() return true end
+      assert.equal("1 of 1 under their normal price", SubOf("dips"))
+    end)
+  end)
+
+  describe("an item's page", function()
+    before_each(OpenAuctionHouse)
+
+    it("names the page it came from on its back button", function()
+      local back = ns.ui.item.back
+      function back.SetText(self, text) self.text = text end
+      ns.ui.Show("snipes")
+      ns.ui.ShowItem(2589)
+      assert.equal("< Snipes", back.text)
+      ns.ui.Show("watch")
+      ns.ui.ShowItem(2589)
+      assert.equal("< Watchlist", back.text)
+    end)
+
+    it("counts the units under your buy price and what they cost", function()
+      local ladder = { { p = 30, q = 15 }, { p = 40, q = 5 }, { p = 100, q = 200 } }
+      assert.equal("20 units under your buy price · " .. ns.Money(650), ns.ui.UnderBuyLine({ ladder = ladder, kind = "item" }, 50))
+      assert.equal("1 unit under your buy price · " .. ns.Money(30), ns.ui.UnderBuyLine({ ladder = { { p = 30, q = 1 } }, kind = "item" }, 50))
+      assert.equal("Nothing is listed under your buy price.", ns.ui.UnderBuyLine({ ladder = ladder, kind = "item" }, 20))
+      assert.equal("From the last full scan. Refresh first.", addon.Plain(ns.ui.UnderBuyLine({ ladder = ladder, kind = "scan" }, 50)))
     end)
   end)
 
