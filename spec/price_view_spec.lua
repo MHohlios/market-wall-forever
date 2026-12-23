@@ -83,7 +83,7 @@ describe("price view", function()
 
     before_each(function()
       local today, now = ns.Today(), time()
-      ns.R().days[ID] = { [today - 40] = { 50, 50, 50, 10, 50 }, [today - 20] = { 80, 80, 80, 10, 80 }, [today] = { 110, 110, 110, 10, 110 } }
+      ns.StoreDays(ID, { [today - 40] = { 50, 50, 50, 10, 50 }, [today - 20] = { 80, 80, 80, 10, 80 }, [today] = { 110, 110, 110, 10, 110 } })
       ns.R().snaps[ID] = { { now - 3600, 100, 100, 10 }, { now - 60, 110, 110, 10 } }
       local monday = today - 60 - (today - 60 + 3) % 7
       ns.R().weeks[ID] = ns.PackWeeks({ { start = monday - 63, wall = 20, low = 15, high = 25 }, { start = monday, wall = 30, low = 25, high = 35 } })
@@ -114,7 +114,9 @@ describe("price view", function()
 
     -- One recorded day: wall, lowest and highest wall that day, units, lowest listing
     local function Day(ago, wall, low, high)
-      ns.R().days[ID][today - ago] = { wall, low or wall, high or wall, 100, wall }
+      local days = ns.Days(ID) or {}
+      days[today - ago] = { wall, low or wall, high or wall, 100, wall }
+      ns.StoreDays(ID, days)
     end
 
     local function Stats()
@@ -134,7 +136,7 @@ describe("price view", function()
       -- a vendor price of 2c; common quality, so it cannot be disenchanted
       _G.C_Item = { GetItemInfo = function() return "Thorium Bar", nil, 1, 40, nil, nil, nil, 20, nil, nil, 2 end }
       today = ns.Today()
-      ns.R().days[ID] = {}
+      ns.StoreDays(ID, nil)
       Day(20, 200, 200, 210)   -- outside the 14-day baseline and the last 7 days
       Day(5, 100)
       Day(4, 110)
@@ -158,7 +160,7 @@ describe("price view", function()
     end)
 
     it("labels a recorded wall with its day", function()
-      ns.R().days[ID] = {}
+      ns.StoreDays(ID, nil)
       Day(20, 200)
       assert.equal("20 days ago: 2s", Stats()[1])
       Day(0, 150)
@@ -174,7 +176,8 @@ describe("price view", function()
 
     it("hides every stat an unseen item lacks", function()
       _G.C_Item = {}
-      ns.R().days[ID], ns.R().watch[ID] = nil, nil
+      ns.StoreDays(ID, nil)
+      ns.R().watch[ID] = nil
       assert.same({}, Stats())
       assert.is_nil(RangeLine(ALL))
     end)
@@ -196,13 +199,13 @@ describe("price view", function()
       end)
 
       it("counts one point over one day in the singular", function()
-        ns.R().days[ID] = {}
+        ns.StoreDays(ID, nil)
         Day(0, 150)
         assert.equal("Min 1s 50c · Max 1s 50c · Average 1s 50c · 1 point over 1 day", RangeLine(SEVEN_DAYS))
       end)
 
       it("is empty for a range with no points", function()
-        ns.R().days[ID] = {}
+        ns.StoreDays(ID, nil)
         Day(20, 200)
         assert.is_nil(RangeLine(SEVEN_DAYS))
       end)
@@ -221,7 +224,9 @@ describe("price view", function()
 
     -- One recorded day: wall, lowest and highest wall that day
     local function Day(day, wall, low, high)
-      ns.R().days[ID][day] = { wall, low or wall, high or wall, 10, wall }
+      local days = ns.Days(ID) or {}
+      days[day] = { wall, low or wall, high or wall, 10, wall }
+      ns.StoreDays(ID, days)
     end
 
     local function Week(start, wall, low, high)
@@ -239,7 +244,7 @@ describe("price view", function()
     before_each(function()
       today = ns.Today()
       monday = today - 60 - (today - 60 + 3) % 7
-      ns.R().days[ID] = {}
+      ns.StoreDays(ID, nil)
     end)
 
     it("packs weeks into one string and back, gold prices included", function()
@@ -266,7 +271,7 @@ describe("price view", function()
       Day(monday + 7, 400)             -- the next Monday starts another
       Record()
       assert.same({ Week(monday, 120, 90, 320), Week(monday + 7, 400) }, SavedWeeks())
-      for day in pairs(ns.R().days[ID]) do assert.is_true(day > today - 30) end
+      for day in pairs(ns.Days(ID)) do assert.is_true(day > today - 30) end
     end)
 
     it("appends a folded week to the saved ones, after a gap", function()
@@ -298,8 +303,8 @@ describe("price view", function()
       Day(monday + 1, 300)
       ns.FoldWeeks(ID, monday + 3)
       assert.same({ Week(monday - 7, 100) }, SavedWeeks())
-      assert.is_not_nil(ns.R().days[ID][monday])
-      assert.is_not_nil(ns.R().days[ID][monday + 1])
+      assert.is_not_nil(ns.Days(ID)[monday])
+      assert.is_not_nil(ns.Days(ID)[monday + 1])
     end)
 
     it("does not fold a watched item's days", function()
@@ -308,8 +313,8 @@ describe("price view", function()
       Day(today - 400, 100)
       Record()
       assert.is_nil(ns.R().weeks[ID])
-      assert.is_not_nil(ns.R().days[ID][monday])
-      assert.is_nil(ns.R().days[ID][today - 400])
+      assert.is_not_nil(ns.Days(ID)[monday])
+      assert.is_nil(ns.Days(ID)[today - 400])
     end)
 
     it("keeps the newest 52 weeks, trimming the oldest", function()

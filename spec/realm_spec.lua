@@ -160,7 +160,7 @@ describe("realm and faction history", function()
         assert.is_falsy(ns.fullScanRunning or ns.scanState.running)
         assert.is_nil(MarketWallDB.lastReplicate)
         assert.same({}, ns.R().buys)
-        assert.same({}, ns.R().days)
+        assert.same({}, ns.R().newest)
       end)
 
       it("greys out the scan buttons and shows the note under the faction's status line", function()

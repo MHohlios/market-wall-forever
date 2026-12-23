@@ -35,7 +35,7 @@ describe("trainer", function()
   end
 
   local function Wall(id, wall)
-    ns.R().days[id] = { [ns.Today()] = { wall, wall, wall, 50, wall } }
+    ns.StoreDays(id, { [ns.Today()] = { wall, wall, wall, 50, wall } })
     ns.R().supplied[id] = true
   end
 

@@ -38,11 +38,11 @@ describe("repairing divided walls", function()
 
   it("restores a divided wall from the day's high, and drops its day part and snapshot", function()
     stacks[5764] = 1
-    r.days[5764] = GreenSilkPack({ [FIRST_SEEN] = DividedDay(), [FIRST_SEEN + 3] = DividedDay() })   -- installed days later
+    ns.StoreDays(5764, GreenSilkPack({ [FIRST_SEEN] = DividedDay(), [FIRST_SEEN + 3] = DividedDay() }))   -- installed days later
     r.snaps[5764] = { Snap(FIRST_SEEN, 5925), Snap(FIRST_SEEN, 157) }
     assert.same({ 2, 1 }, { ns.RepairDividedWalls() })
     for _, day in ipairs({ FIRST_SEEN, FIRST_SEEN + 3 }) do
-      assert.same({ 5925, 5925, 5925, 126, 5925, { [3] = 5925 } }, r.days[5764][day])
+      assert.same({ 5925, 5925, 5925, 126, 5925, { [3] = 5925 } }, ns.Days(5764)[day])
     end
     assert.same({ Snap(FIRST_SEEN, 5925) }, r.snaps[5764])
     assert.is_true(r.dividedWallsRepaired)
@@ -50,52 +50,52 @@ describe("repairing divided walls", function()
 
   it("keeps a wall a full scan corrected, dropping the divided low, day part and snapshot", function()
     stacks[5764] = 1
-    r.days[5764] = GreenSilkPack({ [FIRST_SEEN] = { 6100, 157, 6200, 126, 6000, { [2] = 157, [3] = 6200, [4] = 6100 } } })
+    ns.StoreDays(5764, GreenSilkPack({ [FIRST_SEEN] = { 6100, 157, 6200, 126, 6000, { [2] = 157, [3] = 6200, [4] = 6100 } } }))
     r.snaps[5764] = { Snap(FIRST_SEEN, 157), Snap(FIRST_SEEN, 6100) }
     assert.same({ 1, 1 }, { ns.RepairDividedWalls() })
-    assert.same({ 6100, 6100, 6200, 126, 6000, { [3] = 6200, [4] = 6100 } }, r.days[5764][FIRST_SEEN])
+    assert.same({ 6100, 6100, 6200, 126, 6000, { [3] = 6200, [4] = 6100 } }, ns.Days(5764)[FIRST_SEEN])
     assert.same({ Snap(FIRST_SEEN, 6100) }, r.snaps[5764])
   end)
 
   -- Squire's Boots fell from 65s to 10s in one full scan: nothing beside it says divided
   it("leaves a real decline, a single low observation far under the other days", function()
     stacks[5764] = 1
-    r.days[5764] = GreenSilkPack({ [FIRST_SEEN] = Day(1000) })
+    ns.StoreDays(5764, GreenSilkPack({ [FIRST_SEEN] = Day(1000) }))
     assert.same({ 0, 0 }, { ns.RepairDividedWalls() })
-    assert.same(Day(1000), r.days[5764][FIRST_SEEN])
+    assert.same(Day(1000), ns.Days(5764)[FIRST_SEEN])
   end)
 
   it("leaves days before the divided wall was first seen", function()
     stacks[5764] = 1
-    r.days[5764] = GreenSilkPack({ [FIRST_SEEN - 5] = DividedDay() })
+    ns.StoreDays(5764, GreenSilkPack({ [FIRST_SEEN - 5] = DividedDay() }))
     assert.same({ 0, 0 }, { ns.RepairDividedWalls() })
-    assert.same(DividedDay(), r.days[5764][FIRST_SEEN - 5])
+    assert.same(DividedDay(), ns.Days(5764)[FIRST_SEEN - 5])
   end)
 
   it("never touches commodities, or items with fewer than 3 other days", function()
     stacks[13545], stacks[2139] = 20, 1
-    r.days[13545] = GreenSilkPack({ [FIRST_SEEN] = DividedDay() })
-    r.days[2139] = { [FIRST_SEEN] = DividedDay(), [FIRST_SEEN - 1] = Day(6150), [FIRST_SEEN - 2] = Day(6300) }
+    ns.StoreDays(13545, GreenSilkPack({ [FIRST_SEEN] = DividedDay() }))
+    ns.StoreDays(2139, { [FIRST_SEEN] = DividedDay(), [FIRST_SEEN - 1] = Day(6150), [FIRST_SEEN - 2] = Day(6300) })
     ns.RepairDividedWalls()
-    assert.same(DividedDay(), r.days[13545][FIRST_SEEN])
-    assert.same(DividedDay(), r.days[2139][FIRST_SEEN])
+    assert.same(DividedDay(), ns.Days(13545)[FIRST_SEEN])
+    assert.same(DividedDay(), ns.Days(2139)[FIRST_SEEN])
   end)
 
   it("runs once", function()
     stacks[5764] = 1
     ns.RepairDividedWalls()
-    r.days[5764] = GreenSilkPack({ [FIRST_SEEN] = DividedDay() })
+    ns.StoreDays(5764, GreenSilkPack({ [FIRST_SEEN] = DividedDay() }))
     assert.same({ 0, 0 }, { ns.RepairDividedWalls() })
-    assert.same(DividedDay(), r.days[5764][FIRST_SEEN])
+    assert.same(DividedDay(), ns.Days(5764)[FIRST_SEEN])
   end)
 
   it("waits for an item whose stack size is still loading, then repairs it", function()
-    r.days[5764] = GreenSilkPack({ [FIRST_SEEN] = DividedDay() })
+    ns.StoreDays(5764, GreenSilkPack({ [FIRST_SEEN] = DividedDay() }))
     assert.same({ 0, 0 }, { ns.RepairDividedWalls() })
-    assert.same(DividedDay(), r.days[5764][FIRST_SEEN])
+    assert.same(DividedDay(), ns.Days(5764)[FIRST_SEEN])
     stacks[5764] = 1
     assert.same({ 1, 1 }, { ns.RepairDividedWalls() })
-    assert.equal(5925, r.days[5764][FIRST_SEEN][1])
+    assert.equal(5925, ns.Days(5764)[FIRST_SEEN][1])
     assert.is_true(r.dividedWallsRepaired)
   end)
 end)

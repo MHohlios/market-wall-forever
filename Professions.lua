@@ -253,7 +253,7 @@ function Professions.Context(profession)
   prices.buy = VendorBuy
   return {
     prices = prices, opts = ns.Mobs.GameOptions(),
-    days = function(id) return ns.R().days[id] end, today = ns.Today(),
+    days = ns.Days, today = ns.Today(),
     rank = Professions.Rank(profession),
   }
 end

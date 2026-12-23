@@ -38,7 +38,7 @@ describe("loading the addon", function()
   it("creates its SavedVariables on ADDON_LOADED", function()
     local _, fire = addon.Load()
     fire("ADDON_LOADED", addon.ADDON)
-    assert.same({ version = 1, cfg = {}, realms = {}, mobs = {}, disenchants = {}, containers = {}, ledger = {}, sessions = {},
+    assert.same({ version = 2, cfg = {}, realms = {}, mobs = {}, disenchants = {}, containers = {}, ledger = {}, sessions = {},
       sessionGroups = {}, creatures = {}, depositRate = {}, crafting = {} }, MarketWallDB)
   end)
 end)

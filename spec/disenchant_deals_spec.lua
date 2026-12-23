@@ -259,8 +259,8 @@ describe("a full scan's Disenchant list", function()
     _G.C_Item.GetItemInfoInstant = function(id) return id, "", "", "", 0, id == 1001 and ARMOR or CONSUMABLE end
     loaded = true
     local yesterday = ns.Today() - 1
-    ns.R().days[STRANGE_DUST] = { [yesterday] = { 50, 50, 50, 20, 50 } }
-    ns.R().days[LESSER_MAGIC_ESSENCE] = { [yesterday] = { 500, 500, 500, 20, 500 } }
+    ns.StoreDays(STRANGE_DUST, { [yesterday] = { 50, 50, 50, 20, 50 } })
+    ns.StoreDays(LESSER_MAGIC_ESSENCE, { [yesterday] = { 500, 500, 500, 20, 500 } })
     -- enough other items that the materials and the gear can fall in different batches
     local auctions = { { "item:1001", 300 }, { "item:" .. STRANGE_DUST, 2000, 20 }, { "item:" .. LESSER_MAGIC_ESSENCE, 20000, 20 } }
     for i = 1, 400 do auctions[#auctions + 1] = { "item:" .. (20000 + i), 100 } end

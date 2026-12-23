@@ -54,7 +54,7 @@ describe("the Buy tab", function()
     end)
 
     it("shows the wall, \"no wall\" for an item with only older history, and a dash for one never recorded", function()
-      ns.R().days[1] = { [ns.Today()] = { 4200 } }
+      ns.StoreDays(1, { [ns.Today()] = { 4200 } })
       ns.R().weeks[2] = "packed weeks"
       assert.equal(4200, V.WallCell(1))
       assert.equal("no wall", addon.Plain(V.WallCell(2)))
@@ -62,7 +62,7 @@ describe("the Buy tab", function()
     end)
 
     it("prefers the live wall over the recorded one", function()
-      ns.R().days[1] = { [ns.Today()] = { 4200 } }
+      ns.StoreDays(1, { [ns.Today()] = { 4200 } })
       ns.ladders[1] = { ladder = Ladder({ { 4000, 500 } }), total = 500, t = os.time(), kind = "commodity" }
       assert.equal(4000, V.WallCell(1))
     end)
@@ -194,8 +194,9 @@ describe("the Buy tab", function()
   describe("the picked result's cards", function()
     it("show the same 30 d median and range as the chart's stats line", function()
       local today = ns.Today()
-      ns.R().days[7] = {}
-      for i, wall in ipairs({ 100000, 90000, 120000, 110000, 105000, 95000 }) do ns.R().days[7][today - i] = { wall } end
+      local days = {}
+      for i, wall in ipairs({ 100000, 90000, 120000, 110000, 105000, 95000 }) do days[today - i] = { wall } end
+      ns.StoreDays(7, days)
       ns.ladders[7] = { ladder = Ladder({ { 98000, 3 } }), total = 3, t = os.time(), kind = "commodity" }
       _G.C_Timer = { After = function() end }
       local page = V.Build(CreateFrame("Frame"))

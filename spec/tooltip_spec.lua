@@ -29,7 +29,7 @@ describe("item tooltip lines", function()
     local walls = { ... }
     local days = {}
     for i, wall in ipairs(walls) do days[ns.Today() - (#walls - i)] = { wall } end
-    ns.R().days[ID] = days
+    ns.StoreDays(ID, days)
   end
 
   local function Has(text)
@@ -86,14 +86,14 @@ describe("item tooltip lines", function()
     end)
 
     it("reads a plain n/a when the only other price is older than 7 days", function()
-      ns.R().days[ID] = { [ns.Today() - 10] = { 900 }, [ns.Today()] = { 1000 } }
+      ns.StoreDays(ID, { [ns.Today() - 10] = { 900 }, [ns.Today()] = { 1000 } })
       ns.TooltipLines.Add(tooltip, ID)
       assert.is_true(Has("7-day trend|r|" .. FADED .. "n/a|r"))
       assert.is_false(Has("first scan"))
     end)
 
     it("reads a plain n/a for both when the last scan is older than the baseline window", function()
-      ns.R().days[ID] = { [ns.Today() - 20] = { 1000 } }
+      ns.StoreDays(ID, { [ns.Today() - 20] = { 1000 } })
       ns.TooltipLines.Add(tooltip, ID)
       assert.is_true(Has("Against median (last scan)|r|" .. FADED .. "n/a|r"))
       assert.is_true(Has("7-day trend|r|" .. FADED .. "n/a|r"))
@@ -194,7 +194,7 @@ describe("item tooltip lines", function()
     end)
 
     it("adds no stack line to a never-scanned item", function()
-      ns.R().days[ID] = nil
+      ns.StoreDays(ID, nil)
       tooltip = NewTooltip(BagSlot({ itemID = ID, stackCount = 20 }))
       ns.TooltipLines.Add(tooltip, ID)
       assert.is_false(Has("Stack of"))
@@ -213,7 +213,7 @@ describe("item tooltip lines", function()
     end
 
     local function Wall(id, price)
-      ns.R().days[id] = { [ns.Today()] = { price } }
+      ns.StoreDays(id, { [ns.Today()] = { price } })
       ns.R().supplied[id] = true
     end
 
@@ -436,7 +436,7 @@ describe("item tooltip lines", function()
     end)
 
     it("keeps the materials when one has no price yet", function()
-      ns.R().days[SHARD] = nil
+      ns.StoreDays(SHARD, nil)
       shift = true
       ns.TooltipLines.Add(tooltip, ID)
       assert.truthy(Find("Disenchant|r|" .. FADED .. "materials not scanned|r"))

@@ -21,6 +21,189 @@ local function PartOf(t)
 end
 ns.PartOf = PartOf
 
+-------------------------------------------------------------------------------
+-- Daily records, as saved. r.newest[key] is an item's newest day, { day =, wall, low, high,
+-- units, min, parts }, updated in place while it is recorded. r.history[key] packs the item's
+-- earlier days into one string, oldest first, so the saved file holds a string per item rather
+-- than a table per day. Read them with ns.Days, write them with ns.StoreDays.
+--
+-- A packed day is "day,wall,low,high,units,min,night,morning,afternoon,evening" in decimal,
+-- every price but the wall as its difference from the wall, and empty when not recorded; days
+-- are separated by ";". "20804,2250,0,0,12,-250,,0,0,;20805,12600,-9700,0,7,-1140,,-9700,-1140,0"
+-------------------------------------------------------------------------------
+local PACKED_DAY = "([^,;]*)" .. (",([^,;]*)"):rep(9)
+local PACKED_WALL = "(%d+),(%d+)[^;]*"   -- a packed day's day and wall
+
+local function Offset(price, wall)
+  return price and tostring(price - wall) or ""
+end
+
+local function PackDay(day, d)
+  local wall, parts = d[D_WALL], d[D_PARTS] or {}
+  return table.concat({ day, wall, Offset(d[D_LOW], wall), Offset(d[D_HIGH], wall), d[D_UNITS] or "",
+    Offset(d[D_MIN], wall), Offset(parts[1], wall), Offset(parts[2], wall), Offset(parts[3], wall),
+    Offset(parts[4], wall) }, ",")
+end
+
+-- The days packed in a history string, oldest first: the day and wall as numbers, then the
+-- record's other fields as packed. Builds no record, for readers that need only the walls.
+local function PackedDays(text)
+  local entries = text:gmatch(PACKED_DAY)
+  return function()
+    local day, wall, low, high, units, min, night, morning, afternoon, evening = entries()
+    if day then return tonumber(day), tonumber(wall), low, high, units, min, night, morning, afternoon, evening end
+  end
+end
+
+local function Price(offset, wall)
+  local difference = tonumber(offset)
+  return difference and wall + difference
+end
+
+local function UnpackDay(wall, low, high, units, min, ...)
+  local d = { wall, Price(low, wall), Price(high, wall), tonumber(units), Price(min, wall) }
+  for part = 1, 4 do
+    local price = Price((select(part, ...)), wall)
+    if price then
+      d[D_PARTS] = d[D_PARTS] or {}
+      d[D_PARTS][part] = price
+    end
+  end
+  return d
+end
+
+-- A record's copy, carrying its day when given one
+local function CopyRecord(d, day)
+  local parts = d[D_PARTS] and { d[D_PARTS][1], d[D_PARTS][2], d[D_PARTS][3], d[D_PARTS][4] }
+  return { day = day, d[D_WALL], d[D_LOW], d[D_HIGH], d[D_UNITS], d[D_MIN], parts }
+end
+
+-- { [day] = record } from one item's saved history and newest day, nil without any. Every
+-- record is a copy.
+local function Unpack(text, newest)
+  if not newest then return nil end
+  local days = { [newest.day] = CopyRecord(newest) }
+  if text then
+    for day, wall, low, high, units, min, night, morning, afternoon, evening in PackedDays(text) do
+      days[day] = UnpackDay(wall, low, high, units, min, night, morning, afternoon, evening)
+    end
+  end
+  return days
+end
+
+-- Saves one item's { [day] = record } into history and newest: a copy of the newest day, and
+-- the others packed. Empty or nil days remove the item.
+local function Store(history, newest, key, days)
+  local order = {}
+  for day in pairs(days or {}) do order[#order + 1] = day end
+  table.sort(order)
+  local last = table.remove(order)
+  if not last then
+    history[key], newest[key] = nil, nil
+    return
+  end
+  local packed = {}
+  for i, day in ipairs(order) do packed[i] = PackDay(day, days[day]) end
+  history[key] = #packed > 0 and table.concat(packed, ";") or nil
+  newest[key] = CopyRecord(days[last], last)
+end
+
+local function NumberOrNil(value)
+  return value == nil or type(value) == "number"
+end
+
+-- Whether an old-format record holds numbers where its prices and units go, so it packs and
+-- reads back as it was
+local function Packable(day, d)
+  if type(day) ~= "number" or type(d) ~= "table" or type(d[D_WALL]) ~= "number" then return false end
+  for field = D_LOW, D_MIN do
+    if not NumberOrNil(d[field]) then return false end
+  end
+  local parts = d[D_PARTS]
+  if parts == nil then return true end
+  if type(parts) ~= "table" then return false end
+  for part = 1, 4 do
+    if not NumberOrNil(parts[part]) then return false end
+  end
+  return true
+end
+
+-- Moves a realm bucket's daily records from the old format, a table per day in r.days, into
+-- r.history and r.newest, merged with any already there: a day in both keeps the r.days record.
+-- A record that can't be packed, which no reader could use either, stays in r.days, so it is
+-- never lost and never replaces a packed day. The bucket switches in one step, so an error
+-- part-way leaves it as it was, to be packed again at the next load.
+function ns.PackRealmDays(r)
+  if not r.days then return end
+  local history, newest, unpackable = {}, {}, {}
+  for key, text in pairs(r.history or {}) do history[key] = text end
+  for key, record in pairs(r.newest or {}) do newest[key] = record end
+  for key, days in pairs(r.days) do
+    if type(days) == "table" then
+      local merged, kept = Unpack(history[key], newest[key]) or {}, {}
+      for day, d in pairs(days) do
+        if Packable(day, d) then merged[day] = d else kept[day] = d end
+      end
+      Store(history, newest, key, merged)
+      if next(kept) then unpackable[key] = kept end
+    else
+      unpackable[key] = days
+    end
+  end
+  r.history, r.newest, r.days = history, newest, next(unpackable) and unpackable or nil
+end
+
+-- StatsFor by item: { history =, newest =, today =, baselineDays =, todayWall =, pastDays =, stats = }.
+-- Past days change when expired, repaired or recorded for another day than today
+-- (DaysChanged), so a scan recording today keeps them; an item with no past days is priced at
+-- today's wall, so its stats follow that wall.
+local statsCache = {}
+
+local function DaysChanged(id)
+  statsCache[id] = nil
+  cycleCache[id] = nil
+end
+
+-- An item's daily records, { [day] = record }, or nil without history: a copy, saved again
+-- only through ns.StoreDays.
+function ns.Days(id)
+  local r = ns.R()
+  return Unpack(r.history[id], r.newest[id])
+end
+
+function ns.StoreDays(id, days)
+  local r = ns.R()
+  Store(r.history, r.newest, id, days)
+  DaysChanged(id)
+end
+
+-- The first day of an item's history, nil without history
+local function OldestDay(id)
+  local r = ns.R()
+  local text, newest = r.history[id], r.newest[id]
+  if text then return tonumber(text:match("^%d+")) end
+  return newest and newest.day
+end
+
+-- An item's daily walls from day `first` through day `last`, oldest first
+local function WallsFrom(id, first, last)
+  local r = ns.R()
+  local text, newest, walls = r.history[id], r.newest[id], {}
+  if text then
+    for day, wall in text:gmatch(PACKED_WALL) do   -- every scan reads these, so only day and wall are parsed
+      day = tonumber(day)
+      if day >= first and day <= last then walls[#walls + 1] = tonumber(wall) end
+    end
+  end
+  if newest and newest.day >= first and newest.day <= last then walls[#walls + 1] = newest[D_WALL] end
+  return walls
+end
+
+local function TodayWall(id)
+  local newest = ns.R().newest[id]
+  return newest and newest.day == ns.Today() and newest[D_WALL] or nil
+end
+
 function ns.IsWatched(id)
   return ns.R().watch[id] ~= nil
 end
@@ -32,10 +215,7 @@ function ns.Watch(id)
   local cur = ns.ladders[id]
   local wall
   if cur then wall = W.Compute(cur.ladder, cur.total, ns.Cfg("wallShare"), ns.Cfg("wallMinUnits")) end
-  if not wall then
-    local today = r.days[id] and r.days[id][ns.Today()]
-    wall = today and today[D_WALL]
-  end
+  if not wall then wall = TodayWall(id) end
   entry.buy, entry.sell = W.Suggest(wall, ns.StatsFor(id), ns.Cfg("ahCut"))
   r.watch[id] = entry
   if ns.RefreshUI then ns.RefreshUI() end
@@ -50,65 +230,40 @@ end
 
 -- Chronological list of past daily walls within the baseline window, today excluded
 function ns.DayWalls(id)
-  local r = ns.R()
-  local days = r.days[id]
-  local out = {}
-  if not days then return out end
   local today = ns.Today()
-  local from = today - ns.Cfg("baselineDays")
-  local keys = {}
-  for day in pairs(days) do
-    if day < today and day >= from then keys[#keys + 1] = day end
+  return WallsFrom(id, today - ns.Cfg("baselineDays"), today - 1)
+end
+
+-- An item's StatsFor entry, worked out again when its saved records are replaced, or the day
+-- or the window changes
+local function Baseline(id)
+  local r = ns.R()
+  local text, newest = r.history[id], r.newest[id]
+  local today, baselineDays, todayWall = ns.Today(), ns.Cfg("baselineDays"), TodayWall(id)
+  local cached = statsCache[id]
+  local fresh = cached and cached.history == text and cached.newest == newest and cached.today == today
+    and cached.baselineDays == baselineDays
+    and (cached.todayWall == todayWall or (cached.stats.n > 0 and not cached.stats.firstScan))
+  if not fresh then
+    local walls = ns.DayWalls(id)
+    cached = { history = text, newest = newest, today = today, baselineDays = baselineDays, todayWall = todayWall,
+      pastDays = #walls, stats = W.Stats(walls, todayWall) }
+    statsCache[id] = cached
   end
-  table.sort(keys)
-  for i = 1, #keys do out[i] = days[keys[i]][D_WALL] end
-  return out
-end
-
-local function TodayWall(id)
-  local days = ns.R().days[id]
-  local today = days and days[ns.Today()]
-  return today and today[D_WALL]
-end
-
--- StatsFor by an item's daily records: { today =, baselineDays =, todayWall =, stats = }. Past
--- days only change when expired or repaired (DaysChanged), so a scan recording today keeps them;
--- an item with no past days is priced at today's wall, so its stats follow that wall.
-local statsCache = setmetatable({}, { __mode = "k" })
-
-local function DaysChanged(id)
-  local days = ns.R().days[id]
-  if days then statsCache[days] = nil end
-  cycleCache[id] = nil
+  return cached
 end
 
 -- Stats over past days; on an item's first day, over today's wall (see W.Stats). Shared: read only.
 function ns.StatsFor(id)
-  local days = ns.R().days[id]
-  if not days then return W.Stats({}) end
-  local today, baselineDays, todayWall = ns.Today(), ns.Cfg("baselineDays"), TodayWall(id)
-  local cached = statsCache[days]
-  local fresh = cached and cached.today == today and cached.baselineDays == baselineDays
-    and (cached.todayWall == todayWall or (cached.stats.n > 0 and not cached.stats.firstScan))
-  if not fresh then
-    cached = { today = today, baselineDays = baselineDays, todayWall = todayWall,
-      stats = W.Stats(ns.DayWalls(id), todayWall) }
-    statsCache[days] = cached
-  end
-  return cached.stats
+  if not ns.R().newest[id] then return W.Stats({}) end
+  return Baseline(id).stats
 end
 
 -- Days of data behind an item's numbers: past days in the baseline window, as ns.DayWalls
 -- holds them, plus today
 function ns.DaysOfData(id)
-  local days = ns.R().days[id]
-  if not days then return 0 end
-  local today = ns.Today()
-  local from, n = today - ns.Cfg("baselineDays"), 0
-  for day in pairs(days) do
-    if day < today and day >= from then n = n + 1 end
-  end
-  return n + (TodayWall(id) and 1 or 0)
+  if not ns.R().newest[id] then return 0 end
+  return Baseline(id).pastDays + (TodayWall(id) and 1 or 0)
 end
 
 -- "Days before data is reliable", held to 1 through one day past the baseline window, the most
@@ -242,8 +397,8 @@ function ns.Series(id, withHistory)
   end
   local snaps = r.snaps[id]
   local useSnaps = snaps and #snaps >= 2
-  local days = r.days[id]
-  if days and (withHistory or not useSnaps) then
+  local days = (withHistory or not useSnaps) and ns.Days(id)
+  if days then
     local before = useSnaps and ns.DayOf(snaps[1][1]) or math.huge
     local keys = {}
     for day in pairs(days) do
@@ -274,15 +429,11 @@ end
 -- retainWeeks weeks.
 function ns.FoldWeeks(id, cutoff)
   local r = ns.R()
-  local days = r.days[id]
   local limit = WeekStart(cutoff)   -- days before it sit in whole weeks before the cutoff
-  local anyExpired = false   -- checked first, as every recorded item comes through here on each scan
-  for day in pairs(days) do
-    if day < limit then anyExpired = true break end
-  end
-  if not anyExpired then return end
-  DaysChanged(id)
+  -- checked first, as every recorded item comes through here on each scan
+  if OldestDay(id) >= limit then return end
 
+  local days = ns.Days(id)
   local expired = {}   -- [week start] = daily records
   for day, d in pairs(days) do
     if day < limit then
@@ -309,6 +460,28 @@ function ns.FoldWeeks(id, cutoff)
   local oldest = weeks[#weeks].start - (ns.Cfg("retainWeeks") - 1) * 7
   while weeks[1].start < oldest do table.remove(weeks, 1) end
   r.weeks[id] = ns.PackWeeks(weeks)
+  ns.StoreDays(id, days)
+end
+
+-- The record of `day` to update in place. A day before the item's newest comes with the item's
+-- days, to pass to ns.StoreDays once updated; a later day first packs the newest into history.
+local function RecordedDay(id, day)
+  local r = ns.R()
+  local newest = r.newest[id]
+  if newest and day < newest.day then
+    local days = ns.Days(id)
+    days[day] = days[day] or {}
+    return days[day], days
+  end
+  if not newest or day > newest.day then
+    if newest then
+      local entry, text = PackDay(newest.day, newest), r.history[id]
+      r.history[id] = text and text .. ";" .. entry or entry
+    end
+    newest = { day = day }
+    r.newest[id] = newest
+  end
+  return newest
 end
 
 -- Record one observation of an item's listings. Returns wall, minPrice.
@@ -323,33 +496,28 @@ function ns.Record(id, ladder, total, t)
 
   -- every item with a wall gets a day, however few units are listed: thin items are priced
   -- by these days (ns.ValuationWall)
-  local days = r.days[id]
-  if not days then days = {} r.days[id] = days end
   local today = ns.DayOf(t)
-  local d = days[today]
-  if not d then
-    days[today] = { wall, wall, wall, total, minPrice }
-  else
-    d[D_WALL] = wall
-    if wall < d[D_LOW] then d[D_LOW] = wall end
-    if wall > d[D_HIGH] then d[D_HIGH] = wall end
-    d[D_UNITS] = total
-    d[D_MIN] = minPrice
-  end
+  local d, days = RecordedDay(id, today)
+  d[D_WALL] = wall
+  d[D_LOW] = math.min(d[D_LOW] or wall, wall)
+  d[D_HIGH] = math.max(d[D_HIGH] or wall, wall)
+  d[D_UNITS] = total
+  d[D_MIN] = minPrice
   -- wall price per part of the day, for day/night and weekday patterns
-  d = days[today]
   local parts = d[D_PARTS]
   if not parts then parts = {} d[D_PARTS] = parts end
   parts[PartOf(t)] = wall
+  if days then ns.StoreDays(id, days) end
   cycleCache[id] = nil
   if today ~= ns.Today() then DaysChanged(id) end   -- recorded for another day than today
   if watched then
     local cutoff = today - 365
-    for day in pairs(days) do
-      if day < cutoff then
-        days[day] = nil
-        DaysChanged(id)
+    if OldestDay(id) < cutoff then
+      local kept = ns.Days(id)
+      for day in pairs(kept) do
+        if day < cutoff then kept[day] = nil end
       end
+      ns.StoreDays(id, kept)
     end
   else
     ns.FoldWeeks(id, today - ns.Cfg("retainDays"))
@@ -427,10 +595,10 @@ end
 function ns.RepairDividedWalls()
   local r = ns.R()
   if r.dividedWallsRepaired == true then return 0, 0 end
-  local ids = r.dividedWallsRepaired or r.days   -- after the first pass, only the items waiting
+  local ids = r.dividedWallsRepaired or r.newest   -- after the first pass, only the items waiting
   local waiting, repaired, items = {}, 0, 0
   for id in pairs(ids) do
-    local days, snaps = r.days[id], r.snaps[id]
+    local days, snaps = ns.Days(id), r.snaps[id]
     local divided = days and DividedDays(days) or {}
     if next(divided) then
       local commodity = ns.IsCommodity(id)
@@ -442,7 +610,7 @@ function ns.RepairDividedWalls()
           RepairDay(days[day], snaps, day, under)
           repaired = repaired + 1
         end
-        DaysChanged(id)
+        ns.StoreDays(id, days)
         items = items + 1
       end
     end
@@ -591,7 +759,7 @@ end
 -- Day/night and day-of-week pattern for an item. Cached until the item is recorded again.
 function ns.Cycle(id)
   if cycleCache[id] then return cycleCache[id] end
-  local days = ns.R().days[id]
+  local days = ns.Days(id)
   local obs = {}
   if days then
     for day, record in pairs(days) do
@@ -611,33 +779,39 @@ end
 
 -- The most recent recorded wall price and its day, or nil when the item has no history
 function ns.LatestWall(id)
-  local days = ns.R().days[id]
-  if not days then return nil end
-  local latestDay
-  for day in pairs(days) do
-    if not latestDay or day > latestDay then latestDay = day end
-  end
-  if latestDay then return days[latestDay][D_WALL], latestDay end
+  local newest = ns.R().newest[id]
+  if newest then return newest[D_WALL], newest.day end
 end
 
 local THIN_PRICE_DAYS = 30
+
+-- A thin item's price by item: { history =, newest =, latest =, today =, price = }, worked out
+-- again when its saved records, its latest wall or the day change
+local thinPriceCache = {}
+
+local function ThinPrice(id, latest)
+  local r = ns.R()
+  local text, newest, today = r.history[id], r.newest[id], ns.Today()
+  local cached = thinPriceCache[id]
+  if not (cached and cached.history == text and cached.newest == newest and cached.latest == latest
+    and cached.today == today) then
+    local walls = WallsFrom(id, today - THIN_PRICE_DAYS + 1, math.huge)
+    cached = { history = text, newest = newest, latest = latest, today = today,
+      price = #walls == 0 and latest or ns.Round(Median(walls)) }
+    thinPriceCache[id] = cached
+  end
+  return cached.price
+end
 
 -- The wall MarketWall's valuations price an item at, and whether its market is supplied
 -- (r.supplied). A supplied item is priced at its latest wall. A thin one is priced at the
 -- median of its daily walls over the last 30 days, so one hopeful listing does not set its
 -- price, or at its latest wall when it has no day that recent. Nil without history.
 function ns.ValuationWall(id)
-  local r = ns.R()
-  local supplied = r.supplied[id] == true
+  local supplied = ns.R().supplied[id] == true
   local latest = ns.LatestWall(id)
   if not latest or supplied then return latest, supplied end
-  local from = ns.Today() - THIN_PRICE_DAYS
-  local walls = {}
-  for day, d in pairs(r.days[id]) do
-    if day > from then walls[#walls + 1] = d[D_WALL] end
-  end
-  if #walls == 0 then return latest, false end
-  return ns.Round(Median(walls)), false
+  return ThinPrice(id, latest), false
 end
 
 -- How a price compares with the item's median wall: the difference (-0.1 is 10% under)

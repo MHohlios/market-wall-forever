@@ -9,8 +9,15 @@ describe("an item's stats, kept between scans", function()
     ns = addon.Load()
     _G.MarketWallDB = { version = 1, cfg = {}, realms = {}, depositRate = {}, containers = {} }
     today = ns.Today()
-    ns.R().days[ID] = { [today - 2] = { 100, 100, 100 }, [today - 1] = { 300, 300, 300 } }
+    ns.StoreDays(ID, { [today - 2] = { 100, 100, 100 }, [today - 1] = { 300, 300, 300 } })
   end)
+
+  -- Adds a day to the item's saved records
+  local function AddDay(day, record)
+    local days = ns.Days(ID)
+    days[day] = record
+    ns.StoreDays(ID, days)
+  end
 
   after_each(function() _G.MarketWallDB = nil end)
 
@@ -21,7 +28,7 @@ describe("an item's stats, kept between scans", function()
   end)
 
   it("follow a wall recorded today on an item's first day", function()
-    ns.R().days[ID] = {}
+    ns.StoreDays(ID, nil)
     assert.equal(0, ns.StatsFor(ID).n)
     ns.Record(ID, { { p = 500, q = 10 } }, 10, time())
     assert.same({ 1, 500, true }, { ns.StatsFor(ID).n, ns.StatsFor(ID).median, ns.StatsFor(ID).firstScan })
@@ -34,7 +41,7 @@ describe("an item's stats, kept between scans", function()
   end)
 
   it("drop a watched item's days over a year old", function()
-    ns.R().days[ID][today - 400] = { 900, 900, 900 }
+    AddDay(today - 400, { 900, 900, 900 })
     MarketWallDB.cfg.baselineDays = 500
     assert.equal(3, ns.StatsFor(ID).n)
     ns.R().watch[ID] = { added = time() }
@@ -43,7 +50,7 @@ describe("an item's stats, kept between scans", function()
   end)
 
   it("take in yesterday's wall the next day", function()
-    ns.R().days[ID][today] = { 800 }
+    AddDay(today, { 800 })
     assert.equal(200, ns.StatsFor(ID).median)
     local Today = ns.Today
     ns.Today = function() return today + 1 end
@@ -63,9 +70,16 @@ describe("an item's stats, kept between scans", function()
     assert.equal(0, ns.StatsFor(ID).n)
   end)
 
-  it("follow an item's records replaced, as on another realm", function()
+  it("follow an item's records replaced", function()
     assert.equal(200, ns.StatsFor(ID).median)
-    ns.R().days[ID] = { [today - 1] = { 900 } }
+    ns.StoreDays(ID, { [today - 1] = { 900 } })
+    assert.equal(900, ns.StatsFor(ID).median)
+  end)
+
+  it("follow another realm's records for the same item", function()
+    assert.equal(200, ns.StatsFor(ID).median)
+    ns.realmData = { names = {}, watch = {}, weeks = {}, snaps = {}, supplied = {},
+      newest = { [ID] = { day = today - 1, 900 } }, history = {} }
     assert.equal(900, ns.StatsFor(ID).median)
   end)
 end)

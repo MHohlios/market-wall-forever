@@ -324,7 +324,9 @@ function ns.R()
   -- item records below are keyed by price key (ns.PriceKey): the item ID, or "itemID:suffixID"
   r.names = r.names or {}   -- [itemID] = name
   r.watch = r.watch or {}   -- [itemID] = { buy=, sell=, added=, cur={t,w,m,q,under,cost} }
-  r.days = r.days or {}     -- [itemID] = { [day] = { wall, lowWall, highWall, units, minPrice } }
+  -- daily records: [itemID] = the newest day, and every earlier day packed; see ns.Days in Data.lua
+  r.newest = r.newest or {}   -- [itemID] = { day=, wall, lowWall, highWall, units, minPrice, parts }
+  r.history = r.history or {} -- [itemID] = packed earlier days
   r.weeks = r.weeks or {}   -- [itemID] = packed weekly history, see ns.PackWeeks in Data.lua
   r.snaps = r.snaps or {}   -- [itemID] = { {t, wall, minPrice, units}, ... } watched items only
   r.pos = r.pos or {}       -- [itemID] = { qty=, cost= } bought through the addon
@@ -496,6 +498,20 @@ local function RepairDividedWalls()
   end
 end
 
+-- Version 2 saves each item's earlier days packed in one string (ns.PackRealmDays). A bucket an
+-- error stops keeps its old records, packed again at the next load, and the addon loads on.
+local function PackDailyRecords()
+  local packed = true
+  for key, realm in pairs(MarketWallDB.realms) do
+    local ok, err = pcall(ns.PackRealmDays, realm)
+    if not ok then
+      packed = false
+      Print("Couldn't pack the price history of " .. key .. "; it is kept as it was. " .. tostring(err))
+    end
+  end
+  if packed then MarketWallDB.version = 2 end
+end
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
@@ -516,6 +532,7 @@ frame:SetScript("OnEvent", function(_, event, arg1)
     MarketWallDB.creatures = MarketWallDB.creatures or {}
     MarketWallDB.depositRate = MarketWallDB.depositRate or {}   -- learned auction deposit rates, see Outlet.lua
     MarketWallDB.crafting = MarketWallDB.crafting or {}   -- known recipes per character, see Professions.lua
+    PackDailyRecords()
   elseif event == "PLAYER_LOGIN" then
     ns.realmData = nil
     local faction = ns.Faction()

@@ -22,13 +22,13 @@ describe("thin items", function()
   local function SeedDays(wallsByAgo)
     local days = {}
     for ago, wall in pairs(wallsByAgo) do days[ns.Today() - ago] = { wall } end
-    ns.R().days[ID] = days
+    ns.StoreDays(ID, days)
   end
 
   describe("recording", function()
     it("records a day for an unwatched item with one unit listed", function()
       ns.Record(ID, { { p = 5000, q = 1 } }, 1, time())
-      assert.equal(5000, ns.R().days[ID][ns.Today()][1])
+      assert.equal(5000, ns.Days(ID)[ns.Today()][1])
     end)
   end)
 
