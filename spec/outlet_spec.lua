@@ -167,12 +167,38 @@ describe("Outlet", function()
       assert.equal(50, ns.EstimateDeposit(1, 2))
     end)
 
-    it("reprices cached mob values when it learns a new rate", function()
-      local invalidated = 0
-      ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
-      O.LearnDepositRate(2, 50, 1000)
-      O.LearnDepositRate(2, 50, 1000)   -- the same rate again
-      assert.equal(1, invalidated)
+    describe("repricing", function()
+      local invalidated
+
+      before_each(function()
+        invalidated = 0
+        ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
+      end)
+
+      it("reprices cached mob values when it learns a new rate", function()
+        ns.EstimateDeposit(1, 2)   -- a deposit priced at the 30% default
+        O.LearnDepositRate(2, 50, 1000)
+        ns.EstimateDeposit(1, 2)
+        O.LearnDepositRate(2, 50, 1000)   -- the same rate again
+        assert.equal(1, invalidated)
+      end)
+
+      it("learns a rate that moves no priced deposit by a copper, without repricing", function()
+        O.LearnDepositRate(2, 50, 1000)   -- nothing priced yet
+        ns.EstimateDeposit(1, 2)
+        O.LearnDepositRate(2, 1001, 20000)   -- 50.05c on the 1,000c vendor price, still 50c
+        assert.equal(0, invalidated)
+        assert.near(50.05, ns.EstimateDeposit(1, 2), 1e-9)
+      end)
+
+      it("reprices when the rate moves any deposit priced since the last reprice by a copper", function()
+        O.LearnDepositRate(2, 50, 1000)
+        ns.EstimateDeposit(1, 2)
+        vendor = 100000
+        ns.EstimateDeposit(1, 2)   -- 5,000c
+        O.LearnDepositRate(2, 1001, 20000)   -- 5,005c on this vendor price, though 1,000c's stays 50c
+        assert.equal(1, invalidated)
+      end)
     end)
 
     describe("learnt in a batch, as a whole bag's are", function()
@@ -182,6 +208,7 @@ describe("Outlet", function()
         invalidated, stale = 0, 0
         ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
         ns.DisenchantDepositsChanged = function() stale = stale + 1 end
+        ns.EstimateDeposit(1, 2)   -- a deposit priced at the 30% default
       end)
 
       it("reprices once, at its end, when a rate changed", function()
