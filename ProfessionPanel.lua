@@ -252,12 +252,21 @@ local function AddMissing()
   Refresh()
 end
 
+-- The profession-switch tabs hang off the window's right edge (ProfessionsFrame.ProfessionsOverviewTab
+-- and Professions1Tab..Professions7Tab, anchored at the window's TOPRIGHT), so the panel starts past them
+local function TabsWidth(window)
+  local tab = window.ProfessionsOverviewTab
+  local width = type(tab) == "table" and tab.GetWidth and tab:GetWidth()
+  return type(width) == "number" and width or 0
+end
+
 local function Build(window, page)
   local w = ns.widgets
+  local offset = TabsWidth(window)
   panel = CreateFrame("Frame", nil, page)
   panel:SetWidth(WIDTH)
-  panel:SetPoint("TOPLEFT", window, "TOPRIGHT", 0, 0)
-  panel:SetPoint("BOTTOMLEFT", window, "BOTTOMRIGHT", 0, 0)
+  panel:SetPoint("TOPLEFT", window, "TOPRIGHT", offset, 0)
+  panel:SetPoint("BOTTOMLEFT", window, "BOTTOMRIGHT", offset, 0)
   panel:EnableMouse(true)
   local border = Fill(panel, BORDER, 0)
   border:SetAllPoints()
