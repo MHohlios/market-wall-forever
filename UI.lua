@@ -698,6 +698,7 @@ local function CreateList(parent, rows)
         local row = self.rows[i]
         if not row.cells[c] then row.cells[c] = MakeText(row, "GameFontHighlightSmall") end
         local cell = row.cells[c]
+        cell.shownText = false   -- a new width or font fits its text again
         if col then
           cell:ClearAllPoints()
           cell:SetPoint("LEFT", row, "LEFT", cellX, 0)
@@ -745,6 +746,13 @@ local function CreateList(parent, rows)
     self:Refresh()
   end
 
+  -- The game lays text out again on every SetText, so a redraw sets only the cells that changed
+  local function ShowCell(cell, text, suffix)
+    if cell.shownText == text and cell.shownSuffix == (suffix or false) then return end
+    cell.shownText, cell.shownSuffix = text, suffix or false
+    if suffix then FitText(cell, text, suffix) else cell:SetText(text) end
+  end
+
   function list:Refresh()
     local data = self.data
     for i = 1, size do
@@ -753,12 +761,14 @@ local function CreateList(parent, rows)
       row.entry = entry
       if entry then
         for c = 1, #self.columns do
-          local suffix = entry.suffixes and entry.suffixes[c]
-          local text = entry.cells[c]
-          text = ColumnColor(self.columns[c], CellText(self.columns[c], text))
-          if suffix then FitText(row.cells[c], text, suffix) else row.cells[c]:SetText(text) end
+          local text = ColumnColor(self.columns[c], CellText(self.columns[c], entry.cells[c]))
+          ShowCell(row.cells[c], text, entry.suffixes and entry.suffixes[c])
         end
-        row.icon:SetTexture(entry.id and ns.Icon(entry.id) or nil)
+        local icon = entry.id and ns.Icon(entry.id) or false
+        if row.shownIcon ~= icon then
+          row.shownIcon = icon
+          row.icon:SetTexture(icon or nil)
+        end
         row:SetAlpha(entry.dim and 0.45 or 1)
         row.bar:SetShown(entry.bar ~= nil)
         if entry.bar then row.bar:SetWidth(math.max(1, entry.bar * self:GetWidth())) end
@@ -874,7 +884,7 @@ ui.WatchData = WatchData   -- for specs
 -- The lists show the last full scan's candidates that pass the thresholds as they are now
 local function SnipeData()
   local data = {}
-  for i, s in ipairs(ns.Passing(ns.snipes, ns.PassesSnipe)) do
+  for i, s in ipairs(ns.PassingSnipes()) do
     data[i] = { id = s.id,
       cells = { ns.ColorName(s.id), s.min, tostring(s.units), s.cost, s.wall, s.profit, Pct(s.discount) },
       sort = { ns.Name(s.id), s.min, s.units, s.cost, s.wall, s.profit, s.discount },
@@ -887,7 +897,7 @@ ui.SnipeData = SnipeData   -- for specs
 
 local function DipData()
   local data = {}
-  for i, d in ipairs(ns.Passing(ns.dips, ns.PassesDip)) do
+  for i, d in ipairs(ns.PassingDips()) do
     data[i] = { id = d.id,
       cells = { ns.ColorName(d.id), d.wall, d.median, Pct(d.under), tostring(d.total), d.profit },
       sort = { ns.Name(d.id), d.wall, d.median, d.under, d.total, d.profit },
@@ -1686,23 +1696,42 @@ local function ShowPage(view)
   ns.RefreshUI()
 end
 
--- /mw timing (MarketWallDB.timing): each page switch prints its time in chat, and so does any
--- other redraw slower than this, to tell in the game which pages cost frames
+-- /mw timing (MarketWallDB.timing): each page switch and scan finish prints in chat its time, the
+-- KB of Lua memory it took, and how long until the next frame began, which adds the game's
+-- drawing and any garbage collection it set off. So does any other redraw slower than this.
 local SLOW_REDRAW_MS = 10
-local switching = false   -- a switch prints its own time, redraws and the window's OnShow included
+local timing = false   -- an action prints its own line, its redraws and the window's OnShow included
+local timed = {}   -- lines waiting for the next frame: { label =, ms =, kb =, start = }
+ui.timingFrame = CreateFrame("Frame")
 
-local function TimingLine(action, view, ms)
-  return string.format("Timing: %s page %s in %.1f ms", view, action, ms)
+local function PrintTimed(frame)
+  frame:SetScript("OnUpdate", nil)
+  local now = debugprofilestop()
+  for _, t in ipairs(timed) do
+    ns.Print(string.format("Timing: %s in %.1f ms, %d KB, next frame after %.1f ms",
+      t.label, t.ms, t.kb, now - t.start))
+  end
+  timed = {}
+end
+
+-- Runs fn(...) and, while timing is on, prints its line on the next frame when it takes over
+-- slowerThan ms
+function ns.Timed(label, slowerThan, fn, ...)
+  if not MarketWallDB.timing or timing then return fn(...) end
+  local start, kb = debugprofilestop(), collectgarbage("count")
+  timing = true
+  local ok, err = pcall(fn, ...)
+  timing = false   -- even after an error, or timing would go silent
+  if not ok then error(err, 0) end
+  local ms = debugprofilestop() - start
+  if ms <= slowerThan then return end
+  timed[#timed + 1] = { label = label, ms = ms, kb = collectgarbage("count") - kb, start = start }
+  ui.timingFrame:SetScript("OnUpdate", PrintTimed)
 end
 
 function ui.Show(view)
-  if not MarketWallDB.timing or switching then return ShowPage(view) end
-  local start = debugprofilestop()
-  switching = true
-  local ok, err = pcall(ShowPage, view)
-  switching = false   -- even after an error, or timing would go silent
-  if not ok then error(err, 0) end
-  if ui.frame and ui.frame:IsShown() then ns.Print(TimingLine("shown", view, debugprofilestop() - start)) end
+  if not (ui.frame and ui.frame:IsShown()) then return ShowPage(view) end
+  ns.Timed(view .. " page shown", 0, ShowPage, view)
 end
 
 -- An empty list's message: a white headline, then grey detail under it
@@ -1844,11 +1873,7 @@ end
 function ns.RefreshUI()
   ns.RefreshSearch()   -- the search window stands apart from the auction house
   if not ui.frame or not ui.frame:IsShown() then return end
-  if not MarketWallDB.timing or switching then return Redraw() end
-  local start = debugprofilestop()
-  Redraw()
-  local ms = debugprofilestop() - start
-  if ms > SLOW_REDRAW_MS then ns.Print(TimingLine("redrawn", ui.view, ms)) end
+  ns.Timed(ui.view .. " page redrawn", SLOW_REDRAW_MS, Redraw)
 end
 
 -- The idle status line: "Full scan just now · Watchlist scan never · 105 snipes", grey with

@@ -71,14 +71,44 @@ local function TodayWall(id)
   return today and today[D_WALL]
 end
 
--- Stats over past days; on an item's first day, over today's wall (see W.Stats)
-function ns.StatsFor(id)
-  return W.Stats(ns.DayWalls(id), TodayWall(id))
+-- StatsFor by an item's daily records: { today =, baselineDays =, todayWall =, stats = }. Past
+-- days only change when expired or repaired (DaysChanged), so a scan recording today keeps them;
+-- an item with no past days is priced at today's wall, so its stats follow that wall.
+local statsCache = setmetatable({}, { __mode = "k" })
+
+local function DaysChanged(id)
+  local days = ns.R().days[id]
+  if days then statsCache[days] = nil end
+  cycleCache[id] = nil
 end
 
--- Days of data behind an item's numbers: past days in the baseline window, plus today
+-- Stats over past days; on an item's first day, over today's wall (see W.Stats). Shared: read only.
+function ns.StatsFor(id)
+  local days = ns.R().days[id]
+  if not days then return W.Stats({}) end
+  local today, baselineDays, todayWall = ns.Today(), ns.Cfg("baselineDays"), TodayWall(id)
+  local cached = statsCache[days]
+  local fresh = cached and cached.today == today and cached.baselineDays == baselineDays
+    and (cached.todayWall == todayWall or (cached.stats.n > 0 and not cached.stats.firstScan))
+  if not fresh then
+    cached = { today = today, baselineDays = baselineDays, todayWall = todayWall,
+      stats = W.Stats(ns.DayWalls(id), todayWall) }
+    statsCache[days] = cached
+  end
+  return cached.stats
+end
+
+-- Days of data behind an item's numbers: past days in the baseline window, as ns.DayWalls
+-- holds them, plus today
 function ns.DaysOfData(id)
-  return #ns.DayWalls(id) + (TodayWall(id) and 1 or 0)
+  local days = ns.R().days[id]
+  if not days then return 0 end
+  local today = ns.Today()
+  local from, n = today - ns.Cfg("baselineDays"), 0
+  for day in pairs(days) do
+    if day < today and day >= from then n = n + 1 end
+  end
+  return n + (TodayWall(id) and 1 or 0)
 end
 
 -- "Days before data is reliable", held to 1 through one day past the baseline window, the most
@@ -251,6 +281,7 @@ function ns.FoldWeeks(id, cutoff)
     if day < limit then anyExpired = true break end
   end
   if not anyExpired then return end
+  DaysChanged(id)
 
   local expired = {}   -- [week start] = daily records
   for day, d in pairs(days) do
@@ -311,10 +342,14 @@ function ns.Record(id, ladder, total, t)
   if not parts then parts = {} d[D_PARTS] = parts end
   parts[PartOf(t)] = wall
   cycleCache[id] = nil
+  if today ~= ns.Today() then DaysChanged(id) end   -- recorded for another day than today
   if watched then
     local cutoff = today - 365
     for day in pairs(days) do
-      if day < cutoff then days[day] = nil end
+      if day < cutoff then
+        days[day] = nil
+        DaysChanged(id)
+      end
     end
   else
     ns.FoldWeeks(id, today - ns.Cfg("retainDays"))
@@ -407,7 +442,7 @@ function ns.RepairDividedWalls()
           RepairDay(days[day], snaps, day, under)
           repaired = repaired + 1
         end
-        cycleCache[id] = nil
+        DaysChanged(id)
         items = items + 1
       end
     end
@@ -488,6 +523,32 @@ function ns.Passing(list, passes)
     if passes(entry) then out[#out + 1] = entry end
   end
   return out
+end
+
+-- The last full scan's lists never change once set, so what passes them is worked out again
+-- only when a list is replaced or one of the settings its test reads changes
+local passingCache = setmetatable({}, { __mode = "k" })   -- [list] = { passes =, settings =, entries = }
+
+local function CachedPassing(list, passes, settings)
+  local values = {}
+  for i, key in ipairs(settings) do values[i] = tostring(ns.Cfg(key)) end
+  values = table.concat(values, " ")
+  local cached = passingCache[list]
+  if not (cached and cached.passes == passes and cached.settings == values) then
+    cached = { passes = passes, settings = values, entries = ns.Passing(list, passes) }
+    passingCache[list] = cached
+  end
+  return cached.entries
+end
+
+-- The snipes and dips the lists show: the last full scan's candidates that pass the thresholds
+-- as they are now, in its order. Shared: callers read them, never change them.
+function ns.PassingSnipes()
+  return CachedPassing(ns.snipes, ns.PassesSnipe, { "minSupply", "minSnipeProfit", "minSnipeDiscount" })
+end
+
+function ns.PassingDips()
+  return CachedPassing(ns.dips, ns.PassesDip, { "minSupply", "dipPct" })
 end
 
 -- Status for a watched item: "buy", "sell", "normal" or "nodata"

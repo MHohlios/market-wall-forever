@@ -167,12 +167,36 @@ describe("Outlet", function()
       assert.equal(50, ns.EstimateDeposit(1, 2))
     end)
 
-    it("reprices cached mob values when it learns a new rate", function()
-      local invalidated = 0
-      ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
-      O.LearnDepositRate(2, 50, 1000)
-      O.LearnDepositRate(2, 50, 1000)   -- the same rate again
-      assert.equal(1, invalidated)
+    describe("repricing", function()
+      local invalidated
+
+      before_each(function()
+        invalidated = 0
+        ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
+      end)
+
+      it("reprices cached mob values when it learns a new rate", function()
+        ns.EstimateDeposit(1, 2)   -- a deposit priced at the 30% default
+        O.LearnDepositRate(2, 50, 1000)
+        ns.EstimateDeposit(1, 2)
+        O.LearnDepositRate(2, 50, 1000)   -- the same rate again
+        assert.equal(1, invalidated)
+      end)
+
+      it("learns a rate without repricing while no deposit at its duration was priced", function()
+        ns.EstimateDeposit(1, 1)   -- 12 hours
+        O.LearnDepositRate(2, 50, 1000)
+        assert.equal(0, invalidated)
+        assert.equal(50, ns.EstimateDeposit(1, 2))
+      end)
+
+      it("reprices for a rate that changes a priced deposit by a fraction of a copper", function()
+        O.LearnDepositRate(2, 50, 1000)   -- nothing priced yet
+        ns.EstimateDeposit(1, 2)
+        O.LearnDepositRate(2, 1001, 20000)   -- 50.05c on the 1,000c vendor price: 20 units show a copper more
+        assert.equal(1, invalidated)
+        assert.near(50.05, ns.EstimateDeposit(1, 2), 1e-9)
+      end)
     end)
 
     describe("learnt in a batch, as a whole bag's are", function()
@@ -182,6 +206,7 @@ describe("Outlet", function()
         invalidated, stale = 0, 0
         ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
         ns.DisenchantDepositsChanged = function() stale = stale + 1 end
+        ns.EstimateDeposit(1, 2)   -- a deposit priced at the 30% default
       end)
 
       it("reprices once, at its end, when a rate changed", function()
@@ -196,9 +221,11 @@ describe("Outlet", function()
 
       it("does not reprice when every rate ends where it started", function()
         O.LearnDepositRate(2, 50, 1000)
+        ns.EstimateDeposit(1, 2)
         invalidated, stale = 0, 0
         O.LearnDepositRates(function()
           O.LearnDepositRate(2, 51, 1000)
+          ns.EstimateDeposit(1, 2)   -- as the Sell page prices an item between two of its rates
           O.LearnDepositRate(2, 50, 1000)
         end)
         assert.same({ 0, 0 }, { invalidated, stale })

@@ -60,9 +60,11 @@ describe("Sell page deposits", function()
     _G.C_Item = { GetItemInfo = function(id) return "Vest", "link", 2, 18, 1, "", "", 1, "", 0, (id - ITEM + 1) * 1000, 4 end }
     local invalidated = 0
     ns.Mobs.Invalidate = function() invalidated = invalidated + 1 end
+    ns.EstimateDeposit(ITEM, 2)   -- priced elsewhere, as a tooltip does, at the 30% default
 
     ns.RefreshSell()
     assert.equal(1, invalidated)
+    ns.EstimateDeposit(ITEM, 2)   -- priced again, at 2.5%
     ns.RefreshSell()   -- a redraw with the same bags learns the same rates in the same order
     assert.equal(1, invalidated)
     slots = { ITEM + 1, ITEM }   -- the bags changed, and 5% is now learnt last

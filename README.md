@@ -138,8 +138,10 @@ the bottom of the rail switches to the game's window. Its
 **MarketWall** button, on the top bar, switches back. The auction house opens in whichever
 window you used last.
 
-If a page feels slow, `/mw timing` prints in chat how long each page switch takes, and any
-other redraw over 10 ms; `/mw timing` again turns it off.
+If a page feels slow, `/mw timing` prints in chat how long each page switch and scan finish
+takes, and any other redraw over 10 ms. Each line also gives the KB of memory it took and how
+long until the next frame began, which counts the game drawing it and any garbage collection
+it set off. `/mw timing` again turns it off.
 
 ## Item search
 

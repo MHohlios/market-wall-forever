@@ -71,6 +71,19 @@ describe("a live search", function()
     assert.same({ qty = 1, cost = 5918 }, ns.R().pos[5764])
   end)
 
+  it("prints its finish on the next frame with /mw timing on", function()
+    MarketWallDB.timing = true
+    local clock = 0
+    _G.debugprofilestop = function() clock = clock + 1 return clock end
+    rows[5764] = { { auctionID = 1, buyoutAmount = 6123, quantity = 39 } }
+    Search(5764)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 5764 })
+    local timer = ns.ui.timingFrame
+    timer.scripts.OnUpdate(timer, 0)
+    _G.debugprofilestop = nil
+    assert.truthy(printed[#printed]:find("Timing: watchlist scan finished in 1.0 ms, %-?%d+ KB, next frame after 2.0 ms"))
+  end)
+
   it("ignores another item's results arriving while an item is searched", function()
     rows[1] = { { auctionID = 1, buyoutAmount = 157, quantity = 39 } }
     rows[2] = { { unitPrice = 30, quantity = 3 } }

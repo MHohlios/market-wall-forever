@@ -95,6 +95,44 @@ describe("a list", function()
     end)
   end)
 
+  describe("redrawn", function()
+    local sets
+
+    local function CountSets()
+      sets = 0
+      for _, row in ipairs(list.rows) do
+        for _, cell in ipairs(row.cells) do
+          function cell:SetText(text)
+            sets = sets + 1
+            self.text = text
+          end
+        end
+      end
+    end
+
+    before_each(function()
+      list:SetData({ { id = 1, cells = { "Linen", 100 } }, { id = 2, cells = { "Wool", 200 } } })
+      CountSets()
+    end)
+
+    it("sets only the cells whose text changed", function()
+      list:SetData({ { id = 1, cells = { "Linen", 100 } }, { id = 2, cells = { "Wool", 250 } } })
+      assert.equal(1, sets)
+      assert.equal("2s 50c", CellText(2, 2))
+    end)
+
+    it("sets every cell again once the columns change, which may fit them differently", function()
+      list:SetColumns({ { "Item", 100 }, { "Profit", 200, "RIGHT", money = true } })
+      list:SetData({ { id = 1, cells = { "Linen", 100 } }, { id = 2, cells = { "Wool", 200 } } })
+      assert.equal(4, sets)
+    end)
+
+    it("shows a row's new text after showing it on another row", function()
+      list:SetData({ { id = 2, cells = { "Wool", 200 } }, { id = 1, cells = { "Linen", 100 } } })
+      assert.same({ "Wool", "Linen" }, { CellText(1, 1), CellText(2, 1) })
+    end)
+  end)
+
   describe("when empty", function()
     before_each(function() list:SetData({}, "Nothing here.") end)
 

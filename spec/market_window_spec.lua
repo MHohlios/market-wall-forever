@@ -444,20 +444,31 @@ describe("MarketWall's auction house window", function()
   end)
 
   describe("/mw timing", function()
-    local lines, step
+    local lines, step, kb
+    local collectgarbage = _G.collectgarbage
+
+    -- the next frame starts, printing the lines timed in this one
+    local function NextFrame()
+      local timer = ns.ui.timingFrame
+      if timer.scripts.OnUpdate then timer.scripts.OnUpdate(timer, 0) end
+    end
 
     before_each(function()
-      lines, step = {}, 0
+      lines, step, kb = {}, 0, 0
       local clock = 0
       _G.debugprofilestop = function()
         clock = clock + step
         return clock
       end
+      _G.collectgarbage = function()   -- each reading of Lua's memory finds 40 KB more
+        kb = kb + 40
+        return kb
+      end
       OpenAuctionHouse()
       ns.Print = function(text) lines[#lines + 1] = text end
     end)
 
-    after_each(function() _G.debugprofilestop = nil end)
+    after_each(function() _G.debugprofilestop, _G.collectgarbage = nil, collectgarbage end)
 
     it("is off until toggled, and toggles back off", function()
       assert.is_nil(MarketWallDB.timing)
@@ -471,14 +482,29 @@ describe("MarketWall's auction house window", function()
       step = 50
       ns.ui.Show("snipes")
       ns.RefreshUI()
+      NextFrame()
       assert.same({}, lines)
     end)
 
-    it("prints one line for each page switch while on", function()
+    it("prints one line for each page switch while on, with its memory, on the next frame", function()
       MarketWallDB.timing = true
       step = 2.5
       ns.ui.Show("snipes")
-      assert.same({ "Timing: snipes page shown in 2.5 ms" }, lines)
+      assert.same({}, lines)
+      NextFrame()
+      assert.same({ "Timing: snipes page shown in 2.5 ms, 40 KB, next frame after 5.0 ms" }, lines)
+      NextFrame()   -- once
+      assert.equal(1, #lines)
+    end)
+
+    it("prints every action timed in one frame", function()
+      MarketWallDB.timing = true
+      step = 2.5
+      ns.ui.Show("snipes")
+      ns.ui.Show("dips")
+      NextFrame()
+      assert.same({ "Timing: snipes page shown in 2.5 ms, 40 KB, next frame after 10.0 ms",
+        "Timing: dips page shown in 2.5 ms, 40 KB, next frame after 5.0 ms" }, lines)
     end)
 
     it("keeps printing after a switch that failed", function()
@@ -489,19 +515,22 @@ describe("MarketWall's auction house window", function()
       assert.has_error(function() ns.ui.Show("snipes") end, "broken page")
       ns.Window.Select = select
       ns.ui.Show("dips")
-      assert.same({ "Timing: dips page shown in 2.5 ms" }, lines)
+      NextFrame()
+      assert.same({ "Timing: dips page shown in 2.5 ms, 40 KB, next frame after 5.0 ms" }, lines)
     end)
 
     it("prints a redraw outside a switch only when it takes over 10 ms", function()
       MarketWallDB.timing = true
       ns.ui.Show("dips")
+      NextFrame()
       lines = {}
       step = 10
       ns.RefreshUI()
+      NextFrame()
       assert.same({}, lines)
       step = 12.34
       ns.RefreshUI()
-      assert.same({ "Timing: dips page redrawn in 12.3 ms" }, lines)
-    end)
-  end)
+      NextFrame()
+      assert.same({ "Timing: dips page redrawn in 12.3 ms, 40 KB, next frame after 24.7 ms" }, lines)
+    end)  end)
 end)

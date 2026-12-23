@@ -54,7 +54,7 @@ end
 local function NextItem()
   local id = table.remove(state.queue, 1)
   if not id then
-    FinishWatchScan(false)
+    ns.Timed("watchlist scan finished", 0, FinishWatchScan, false)
     return
   end
   state.active = {
@@ -140,8 +140,31 @@ local function Retry()
   end
 end
 
--- Scanned gear whose item data was still loading when the full scan ended: { [price key] = price }
+-- Gear of the shown Disenchant list whose item data was still loading when its deals were
+-- priced, by the item ID GET_ITEM_INFO_RECEIVED names: { [item ID] = { [price key] = price } }
 local loadingGear = {}
+
+-- A full scan's deals while its batches price them, so gear whose data arrives meanwhile joins
+-- them: { deals =, waiting = (as loadingGear), cut =, depositOf = }; nil between scans
+local pricing
+
+local function ListenForGear()
+  if next(loadingGear) or (pricing and next(pricing.waiting)) then
+    scanner:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+  else
+    scanner:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+  end
+end
+
+-- Adds gear still loading, { [price key] = price }, to waiting by item ID
+local function AwaitGear(waiting, loading)
+  for key, price in pairs(loading) do
+    local id = ns.BaseID(key)
+    waiting[id] = waiting[id] or {}
+    waiting[id][key] = price
+  end
+  ListenForGear()
+end
 
 -- Slots a deal into the Disenchant list by profit
 local function InsertDeal(deal)
@@ -152,38 +175,44 @@ local function InsertDeal(deal)
   table.insert(ns.disenchants, at, deal)
 end
 
--- Prices every suffix of item id in loadingGear now its data has arrived, and slots any deal
--- into the Disenchant list. MarketWall's window redraws on the same event.
+-- Prices every suffix of item id that waited for its data, and slots any deal into the
+-- Disenchant list, or into the deals of the full scan still pricing them. MarketWall's window
+-- redraws on the same event.
 local function AddLoadedGear(id)
-  local loaded = {}
-  for key, price in pairs(loadingGear) do
-    if ns.BaseID(key) == id then loaded[key] = price end
+  local loaded = loadingGear[id]
+  if loaded then
+    loadingGear[id] = nil
+    for _, deal in ipairs(ns.FindDisenchantDeals(loaded, ns.Cfg("ahCut"), ns.Mobs.GamePrices().deposit)) do
+      InsertDeal(deal)
+    end
   end
-  if not next(loaded) then return end
-  for key in pairs(loaded) do loadingGear[key] = nil end
-  if not next(loadingGear) then scanner:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
-  for _, deal in ipairs(ns.FindDisenchantDeals(loaded, ns.Cfg("ahCut"), ns.Mobs.GamePrices().deposit)) do
-    InsertDeal(deal)
+  local scanned = pricing and pricing.waiting[id]
+  if scanned then
+    pricing.waiting[id] = nil
+    for _, deal in ipairs(ns.FindDisenchantDeals(scanned, pricing.cut, pricing.depositOf)) do
+      pricing.deals[#pricing.deals + 1] = deal
+    end
   end
+  ListenForGear()
 end
 
--- The last full scan's gear buyouts, kept to reprice its deals when the deposits change
-local scannedGear, dealsStale = {}, false
+-- The last full scan's gear buyouts, kept to reprice its deals when the deposits change.
+-- depositChanges counts the changes, so a full scan can tell one came while it priced deals.
+local scannedGear, dealsStale, depositChanges = {}, false, 0
 
 -- Sets the Disenchant list from gear buyouts at today's walls and fees, and waits for the data
 -- of any gear still loading
 local function FindDeals(gearPrices)
-  ns.disenchants, loadingGear = ns.FindDisenchantDeals(gearPrices, ns.Cfg("ahCut"), ns.Mobs.GamePrices().deposit)
-  if next(loadingGear) then
-    scanner:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-  else
-    scanner:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
-  end
+  local loading
+  ns.disenchants, loading = ns.FindDisenchantDeals(gearPrices, ns.Cfg("ahCut"), ns.Mobs.GamePrices().deposit)
+  loadingGear = {}
+  AwaitGear(loadingGear, loading)
 end
 
 -- The Sell duration or a learned deposit rate changed: the deals are repriced when next shown
 function ns.DisenchantDepositsChanged()
   dealsStale = true
+  depositChanges = depositChanges + 1
 end
 
 -- The Disenchant list, repriced first if the deposits changed since
@@ -406,22 +435,66 @@ function ns.FullScanCooldown()
   return left
 end
 
--- Turn accumulated { [price key] = { [unitPrice] = units } } into records, snipes, dips and disenchant deals
-local function Finalize(maps, names, stamp)
+-- Turn accumulated { [price key] = { [unitPrice] = units } } into records, snipes, dips and
+-- disenchant deals. gear: the set of keys that are weapons or armor.
+local function Finalize(maps, names, gear, stamp)
   local r = ns.R()
-  local ids = {}
-  for id in pairs(maps) do ids[#ids + 1] = id end
+  -- gear last: its disenchant deals are priced as it is recorded, so they find their
+  -- materials at today's walls, a batch a frame instead of all on the last one
+  local ids, gearIDs = {}, {}
+  for id in pairs(maps) do
+    if gear[id] then gearIDs[#gearIDs + 1] = id else ids[#ids + 1] = id end
+  end
+  local firstGear = #ids + 1
+  for _, id in ipairs(gearIDs) do ids[#ids + 1] = id end
   for id, name in pairs(names) do r.names[id] = name end
   local snipes, dips = {}, {}
   local gearPrices = {}   -- cheapest buyout of each weapon and armor item, for disenchant deals
   local supplied = {}     -- items with at least minSupply units listed; the rest are thin markets
   local cut = ns.Cfg("ahCut")
+  pricing = { deals = {}, waiting = {}, cut = cut, depositOf = ns.Mobs.GamePrices().deposit }
+  local changesBefore = depositChanges
   local minSupply = ns.Cfg("minSupply")
   local index = 1
-  local STEP = 300
-  local ticker
+  local STEP = 200
+  local function Publish()
+    ns.ClearStaleBait(stamp)
+    ns.snipes, ns.dips = snipes, dips
+    -- gear still loading now waits to join the list shown, so its deals are sorted here
+    table.sort(pricing.deals, function(a, b) return a.profit > b.profit end)
+    ns.disenchants, loadingGear, pricing = pricing.deals, pricing.waiting, nil
+    ListenForGear()
+    -- deposits that changed while the deals were priced reprice them when next shown
+    scannedGear, dealsStale = gearPrices, depositChanges ~= changesBefore
+    ns.lastFullScan = stamp
+    r.lastFull = stamp
+    r.supplied = supplied
+    ns.Mobs.Invalidate()
+    ns.fullScanRunning = false
+    local shownSnipes, shownDips = #ns.PassingSnipes(), #ns.PassingDips()
+    Status(string.format("Full scan complete: %d items, %d snipes, %d dips", #ids, shownSnipes, shownDips))
+    ns.Print(string.format("Full scan complete: %d items recorded, %d snipes, %d dips.", #ids, shownSnipes, shownDips))
+    if shownSnipes > 0 and ns.Cfg("sound") and PlaySound then
+      PlaySound((SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960, "Master")
+    end
+    if ns.RefreshUI then ns.RefreshUI() end
+  end
+  local ticker, sorted
   ticker = C_Timer.NewTicker(0, function()
+    -- after the last batch, one frame sorts the lists and the next sets them
+    if index > #ids and not sorted then
+      table.sort(snipes, function(a, b) return a.profit > b.profit end)
+      table.sort(dips, function(a, b) return a.under > b.under end)
+      sorted = true
+      return
+    end
+    if index > #ids then
+      ticker:Cancel()
+      ns.Timed("full scan finished", 0, Publish)
+      return
+    end
     local last = math.min(index + STEP - 1, #ids)
+    local batchGear = {}
     for i = index, last do
       local id = ids[i]
       local ladder, total = W.SortLadder(maps[id])
@@ -429,7 +502,7 @@ local function Finalize(maps, names, stamp)
       local wall, minPrice = ns.Record(id, ladder, total, stamp)
       local stats = ns.StatsFor(id)
       ns.UpdateBait(id, ladder, wall, stats, stamp)
-      if ns.IsGear(id) then gearPrices[id] = ladder[1].p end
+      if i >= firstGear then gearPrices[id], batchGear[id] = ladder[1].p, ladder[1].p end
       if total >= minSupply then supplied[id] = true end
       if wall then
         if r.watch[id] then
@@ -440,38 +513,22 @@ local function Finalize(maps, names, stamp)
         if dip then dips[#dips + 1] = dip end
       end
     end
+    if next(batchGear) then
+      local found, loading = ns.FindDisenchantDeals(batchGear, cut, pricing.depositOf)
+      for _, deal in ipairs(found) do pricing.deals[#pricing.deals + 1] = deal end
+      AwaitGear(pricing.waiting, loading)
+    end
     index = last + 1
     Status(string.format("Full scan: analysing %d of %d items", math.min(index - 1, #ids), #ids), 0.6 + 0.4 * math.min(index - 1, #ids) / math.max(1, #ids))
-    if index > #ids then
-      ticker:Cancel()
-      table.sort(snipes, function(a, b) return a.profit > b.profit end)
-      table.sort(dips, function(a, b) return a.under > b.under end)
-      ns.ClearStaleBait(stamp)
-      ns.snipes, ns.dips = snipes, dips
-      -- after the loop, so materials are priced at today's walls
-      scannedGear, dealsStale = gearPrices, false
-      FindDeals(gearPrices)
-      ns.lastFullScan = stamp
-      r.lastFull = stamp
-      r.supplied = supplied
-      ns.Mobs.Invalidate()
-      ns.fullScanRunning = false
-      local shownSnipes, shownDips = #ns.Passing(snipes, ns.PassesSnipe), #ns.Passing(dips, ns.PassesDip)
-      Status(string.format("Full scan complete: %d items, %d snipes, %d dips", #ids, shownSnipes, shownDips))
-      ns.Print(string.format("Full scan complete: %d items recorded, %d snipes, %d dips.", #ids, shownSnipes, shownDips))
-      if shownSnipes > 0 and ns.Cfg("sound") and PlaySound then
-        PlaySound((SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960, "Master")
-      end
-      if ns.RefreshUI then ns.RefreshUI() end
-    end
   end)
 end
 
 local LINK_TRIES = 10   -- seconds a full scan waits for uncached gear's links
 
--- Adds auction i to maps and names. False, adding nothing, for gear whose link is still
--- loading: only the link tells its random suffix, so it never goes under the bare item ID.
-local function ReadAuction(i, maps, names)
+-- Adds auction i to maps and names, and its key to gear when it is weapons or armor. False,
+-- adding nothing, for gear whose link is still loading: only the link tells its random suffix,
+-- so it never goes under the bare item ID.
+local function ReadAuction(i, maps, names, gear)
   local name, _, qty, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
   if not (itemID and qty and qty > 0 and buyout and buyout > 0) then return true end
   local link = C_AuctionHouse.GetReplicateItemLink(i)
@@ -483,7 +540,11 @@ local function ReadAuction(i, maps, names)
   local key = ns.PriceKey(link) or itemID
   local unit = math.ceil(buyout / qty)
   local map = maps[key]
-  if not map then map = {} maps[key] = map end
+  if not map then
+    map = {}
+    maps[key] = map
+    gear[key] = ns.IsGear(itemID) or nil
+  end
   map[unit] = (map[unit] or 0) + qty
   if name and name ~= "" and not names[key] then names[key] = name end
   return true
@@ -491,7 +552,7 @@ end
 
 -- Reads the auctions left waiting for their links once a second, then calls done. Gear still
 -- without a link after LINK_TRIES is left out of the scan.
-local function ReadWaiting(waiting, maps, names, done)
+local function ReadWaiting(waiting, maps, names, gear, done)
   if #waiting == 0 then return done() end
   local tries = 0
   local ticker
@@ -499,7 +560,7 @@ local function ReadWaiting(waiting, maps, names, done)
     if not ns.fullScanRunning then ticker:Cancel() return end
     local still = {}
     for _, i in ipairs(waiting) do
-      if not ReadAuction(i, maps, names) then still[#still + 1] = i end
+      if not ReadAuction(i, maps, names, gear) then still[#still + 1] = i end
     end
     waiting, tries = still, tries + 1
     Status(string.format("Full scan: waiting for %d auctions' item data", #waiting), 0.6)
@@ -514,7 +575,7 @@ function ns.OnReplicateReady()
   scanner:UnregisterEvent("REPLICATE_ITEM_LIST_UPDATE")
   if not ns.fullScanRunning then return end
   local count = C_AuctionHouse.GetNumReplicateItems() or 0
-  local maps, names, waiting = {}, {}, {}
+  local maps, names, gear, waiting = {}, {}, {}, {}
   local index = 0
   local STEP = 1000
   local stamp = time()
@@ -523,13 +584,13 @@ function ns.OnReplicateReady()
     if not ns.fullScanRunning then ticker:Cancel() return end
     local last = math.min(index + STEP, count)
     for i = index, last - 1 do
-      if not ReadAuction(i, maps, names) then waiting[#waiting + 1] = i end
+      if not ReadAuction(i, maps, names, gear) then waiting[#waiting + 1] = i end
     end
     index = last
     Status(string.format("Full scan: reading %d of %d auctions", index, count), 0.1 + 0.5 * index / math.max(1, count))
     if index >= count then
       ticker:Cancel()
-      ReadWaiting(waiting, maps, names, function() Finalize(maps, names, stamp) end)
+      ReadWaiting(waiting, maps, names, gear, function() Finalize(maps, names, gear, stamp) end)
     end
   end)
 end
