@@ -366,7 +366,7 @@ one of your last three searches.
   - the cheapest price levels with the same Bait? and Wall notes as the Sell page. Click a
     level to set **Max each** to it.
 - **Buy N at most X each**: Max each starts at the wall, or the cheapest listing without
-  one, and N starts at every unit listed at or under it. Type either to change it; clear
+  one, and N starts at 1, or 0 when nothing is listed at or under it. Type either to change it; clear
   Max each to go back to the start. The levels N would buy are highlighted, and the line
   shows the units, total and average. **Buy N** works like Shopping's Buy next: the game
   quotes the price and you confirm, and a quote over Max each cancels. Gear, which the game
