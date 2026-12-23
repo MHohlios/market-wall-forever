@@ -223,9 +223,11 @@ describe("Outlet", function()
 
       it("does not reprice when every rate ends where it started", function()
         O.LearnDepositRate(2, 50, 1000)
+        ns.EstimateDeposit(1, 2)
         invalidated, stale = 0, 0
         O.LearnDepositRates(function()
           O.LearnDepositRate(2, 51, 1000)
+          ns.EstimateDeposit(1, 2)   -- as the Sell page prices an item between two of its rates
           O.LearnDepositRate(2, 50, 1000)
         end)
         assert.same({ 0, 0 }, { invalidated, stale })

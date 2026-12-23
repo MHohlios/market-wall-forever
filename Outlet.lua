@@ -156,6 +156,7 @@ end
 function ns.EstimateDeposit(id, duration)
   local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(ns.BaseID(id))) or 0
   local deposit = vendor * Outlet.DepositRate(duration)
-  estimated[duration][vendor] = Copper(deposit)
+  -- a batch's rates in passing don't count: only where it ends, against where it started
+  if not batching then estimated[duration][vendor] = Copper(deposit) end
   return deposit
 end
