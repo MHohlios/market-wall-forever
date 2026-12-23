@@ -63,6 +63,7 @@ end
 -- Gear's bids have ended: a one-line summary of what they bought, and a rescan of what is left.
 -- The rescan waits until here, so it can never change the listings between two bids.
 local function EndAuctions(purchase, stopped)
+  if dialog then dialog.confirm:Enable() end   -- a bid disabled it, and the next purchase shares it
   if purchase.bought == 0 and purchase.failed == 0 then return end
   local line = string.format("Bought %d x %s for %s.", purchase.bought, ns.Name(purchase.id), ns.Money(purchase.spent))
   if purchase.failed > 0 then
@@ -76,6 +77,13 @@ end
 -- note: why, passed to the purchase's onEnd so its owner knows nothing was bought
 function ns.CancelPurchase(note)
   local purchase = pending
+  -- a gear bid already sent may still buy: it stays pending, so nothing else starts, and ends
+  -- once the game answers it. A second cancel, as the auction house closes, ends it now.
+  if purchase and purchase.kind == "item" and purchase.bidding and not purchase.cancelled then
+    purchase.cancelled = true
+    dialog:Hide()
+    return
+  end
   local onEnd = pending and pending.onEnd
   if pending and pending.kind == "commodity" and C_AuctionHouse.CancelCommoditiesPurchase then
     C_AuctionHouse.CancelCommoditiesPurchase()
@@ -117,6 +125,7 @@ local function ShowQuote(totalPrice)
     pending.qty, ns.Name(pending.id), ns.Money(totalPrice), ns.Money(totalPrice / pending.qty),
     ns.Money(math.ceil((totalPrice / pending.qty) / (1 - ns.Cfg("ahCut"))))))
   d.confirm:SetScript("OnClick", function() ns.ConfirmPurchase(purchase) end)
+  d.confirm:Enable()
   d:Show()
 end
 
@@ -225,7 +234,7 @@ function OnBidAnswer(event, auctionID)
   end
   -- out of the listings once used up, so no later bid lands on it before the rescan
   if auction.qty <= 0 then table.remove(purchase.auctions, 1) end
-  ShowNextAuction()
+  if purchase.cancelled then ns.CancelPurchase() else ShowNextAuction() end
 end
 
 -- Buy every unit priced under limit, or the maxUnits cheapest of them when given. An item that

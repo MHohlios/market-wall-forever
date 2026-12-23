@@ -165,7 +165,11 @@ describe("the Buy tab", function()
       local before = #frames
       V.Buy(7, max, n)
       for i = before + 1, #frames do
-        if frames[i].scripts.OnClick then confirm = confirm or frames[i] end
+        if frames[i].scripts.OnClick and not confirm then
+          confirm = frames[i]
+          function confirm:Enable() self.enabled = true end
+          function confirm:Disable() self.enabled = false end
+        end
         if rawget(frames[i], "text") then frames[i].text.SetText = function(_, text) dialogText = addon.Plain(text) end end
       end
     end
@@ -285,6 +289,49 @@ describe("the Buy tab", function()
       assert.same({ { 1, 100 } }, bids)
       assert.matches("Bought 1 x .* for 1s%. Stopped: cancelled%.$", Last())
       assert.equal(1, rescans)
+    end)
+
+    it("still records a bid the game completes after Cancel, and starts nothing new meanwhile", function()
+      Gear({ { 100, 1 }, { 110, 1 }, { 120, 1 } })
+      Buy(200, 3)
+      confirm.scripts.OnClick()
+      ns.CancelPurchase()
+      assert.is_true(ns.HasPendingPurchase())
+      V.Buy(7, 200, 3)
+      confirm.scripts.OnClick()
+      assert.equal(1, #bids)
+      fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 1)
+      assert.same({ qty = 1, cost = 100 }, ns.R().pos[7])
+      assert.is_false(ns.HasPendingPurchase())
+      assert.matches("^Bought 1 x .* for 1s%. Stopped: cancelled%.$", Last())
+    end)
+
+    it("ends a bid still waiting when cancelled again, as the auction house closes", function()
+      Gear({ { 100, 1 } })
+      Buy(200, 1)
+      confirm.scripts.OnClick()
+      ns.CancelPurchase()
+      ns.CancelPurchase()
+      assert.is_false(ns.HasPendingPurchase())
+      fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 1)
+      assert.is_nil(ns.R().pos[7])
+    end)
+
+    it("leaves Confirm working for the next commodity quote after a bid disabled it", function()
+      Gear({ { 100, 1 } })
+      Buy(200, 1)
+      confirm.scripts.OnClick()
+      assert.is_false(confirm.enabled)
+      fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 1)   -- the last bid: the loop ends
+      local confirmed = {}
+      _G.C_AuctionHouse.StartCommoditiesPurchase = function() end
+      _G.C_AuctionHouse.ConfirmCommoditiesPurchase = function(id, qty) confirmed[#confirmed + 1] = { id, qty } end
+      ns.ladders[8] = { ladder = Ladder({ { 40, 10 } }), total = 10, t = os.time(), kind = "commodity" }
+      V.Buy(8, 40, 5)
+      fire("COMMODITY_PRICE_UPDATED", 40, 200)
+      assert.is_true(confirm.enabled)
+      confirm.scripts.OnClick()
+      assert.same({ { 8, 5 } }, confirmed)
     end)
 
     it("prints nothing and rescans nothing when cancelled before a bid", function()
