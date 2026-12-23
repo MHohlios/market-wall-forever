@@ -278,7 +278,7 @@ describe("the Shopping tab", function()
     _G.C_AuctionHouse.PlaceBid = function(id) bids[#bids + 1] = id end
     Restock(7, 2, 150, 1)
     ns.ladders[7] = Held({ { 140, 1 }, { 150, 1 } }, "item")
-    ns.ladders[7].auctions = { { id = 70, price = 140 }, { id = 71, price = 150 } }
+    ns.ladders[7].auctions = { { id = 70, price = 140, qty = 1 }, { id = 71, price = 150, qty = 1 } }
     local before = #frames
     ns.Shopping.BuyNext()
     local confirm   -- the dialog's first button
@@ -286,8 +286,10 @@ describe("the Shopping tab", function()
       if frames[i].scripts.OnClick then confirm = frames[i] break end
     end
     confirm.scripts.OnClick()
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 70)
     ns.Shopping.BuyNext()
     confirm.scripts.OnClick()
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 71)
     assert.same({ 70, 71 }, bids)
   end)
 
@@ -305,7 +307,7 @@ describe("the Shopping tab", function()
   it("buys one auction of gear at or under max, and none over it", function()
     Restock(7, 2, 150, 1)
     ns.ladders[7] = Held({ { 150, 3 } }, "item")
-    ns.ladders[7].auctions = { { id = 70, price = 150 } }
+    ns.ladders[7].auctions = { { id = 70, price = 150, qty = 3 } }
     ns.Shopping.BuyNext()
     assert.is_true(ns.HasPendingPurchase())
     ns.CancelPurchase()

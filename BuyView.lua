@@ -468,15 +468,10 @@ local function RefreshListings(key, held, plan)
   page.listings:SetData(rows, EmptyListings(held))
 end
 
--- What one press buys: the units, total and average, or for gear its cheapest auction
-function View.PlanText(plan, held)
+-- What Buy buys: the units, total and average. (No arrow: the game font draws it as a box.)
+function View.PlanText(plan)
   if plan.units == 0 then return GREY .. "Nothing listed at or under that price.|r" end
-  if held.kind == "item" then
-    local auction = held.auctions and held.auctions[1]
-    local price = auction and auction.price or held.ladder[1].p
-    return GREY .. "→ 1 auction a press, " .. ns.COLOR.VALUE .. ns.Money(price) .. "|r"
-  end
-  return GREY .. string.format("→ %d %s, total %s|r%s, average %s|r", plan.units,
+  return GREY .. string.format("Buys %d %s, total %s|r%s, average %s|r", plan.units,
     plan.units == 1 and "unit" or "units", ns.COLOR.VALUE .. ns.Money(plan.cost), GREY, ns.Money(plan.cost / plan.units))
 end
 
@@ -489,9 +484,8 @@ local function RefreshPlan()
   RefreshListings(key, held, plan)
   if not page.max:HasFocus() then page.max:SetText(maxEach and ns.MoneyText(maxEach) or "") end
   if not page.n:HasFocus() then page.n:SetText(tostring(plan.n)) end
-  page.plan:SetText(View.PlanText(plan, held))
-  -- gear buys one auction a press
-  page.buy:SetText("Buy " .. ((held and held.kind == "item" and plan.units > 0) and 1 or plan.units))
+  page.plan:SetText(View.PlanText(plan))
+  page.buy:SetText("Buy " .. plan.units)
   page.buy:SetEnabled(plan.units > 0 and ns.CanTrade())
   shown = plan
   page.watch:SetText(ns.IsWatched(key) and "Stop watching" or "Watch")
@@ -774,7 +768,7 @@ local function BuildButtons(w, d)
   page.buy:SetScript("OnClick", function() View.Buy(selected, maxEach, shown.n) end)
   page.buy:SetMotionScriptsWhileDisabled(true)
   page.buy:SetScript("OnEnter", function(self)
-    w.ShowTip(self, "Buy", "Buys the cheapest units at or under Max each. The game quotes the price and you confirm; a quote over Max each cancels. Gear buys one auction a press. Listings older than two minutes are searched again first.")
+    w.ShowTip(self, "Buy", "Buys the cheapest units at or under Max each. The game quotes the price and you confirm; a quote over Max each cancels. Gear, sold one bid a click, buys one unit each Confirm until N are bought. Listings older than two minutes are searched again first.")
   end)
   page.buy:SetScript("OnLeave", w.HideTip)
   page.watch = w.MakeButton(d, "Watch", 96)

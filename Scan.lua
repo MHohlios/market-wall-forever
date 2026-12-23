@@ -102,7 +102,7 @@ end
 -- An item search row groups auctions of one unit each at one price: buyoutAmount is that
 -- price, and quantity counts the units. A row of 39 bags at 61s reads buyoutAmount 61s,
 -- quantity 39, and a bid of buyoutAmount on its auctionID buys one bag. (A full scan's buyout
--- is the whole auction's.) auctions: { id, price } per row, cheapest first.
+-- is the whole auction's.) auctions: { id, price, qty } per row, cheapest first.
 -- Only rows of priceKey count: whether the server keeps a search to the suffix it was sent with
 -- is unknown, so each row's own link or item key says which suffix it is. For a suffix key the
 -- item key comes first: this client's links don't carry the suffix where ns.PriceKey reads it,
@@ -121,7 +121,7 @@ local function ReadItems(key, priceKey)
     if rowKey == priceKey and info.buyoutAmount and info.buyoutAmount > 0 then
       local qty = math.max(info.quantity or 1, 1)
       map[info.buyoutAmount] = (map[info.buyoutAmount] or 0) + qty
-      auctions[#auctions + 1] = { id = info.auctionID, price = info.buyoutAmount }
+      auctions[#auctions + 1] = { id = info.auctionID, price = info.buyoutAmount, qty = qty }
     end
   end
   table.sort(auctions, function(x, y) return x.price < y.price end)
@@ -321,7 +321,14 @@ scanner:SetScript("OnEvent", function(_, event, arg1)
       C_AuctionHouse.RequestMoreItemSearchResults(arg1)
     else
       local map, auctions = ReadItems(arg1, a.id)
-      CompleteItem(map, "item", auctions)
+      -- the game sells what its item key calls a commodity by quantity in one purchase, as its
+      -- own buy frame does, whichever search event answered
+      local info = C_AuctionHouse.GetItemKeyInfo(a.key)
+      if info and info.isCommodity then
+        CompleteItem(map, "commodity")
+      else
+        CompleteItem(map, "item", auctions)
+      end
     end
   end
 end)
