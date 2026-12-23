@@ -183,21 +183,19 @@ describe("Outlet", function()
         assert.equal(1, invalidated)
       end)
 
-      it("learns a rate that moves no priced deposit by a copper, without repricing", function()
-        O.LearnDepositRate(2, 50, 1000)   -- nothing priced yet
-        ns.EstimateDeposit(1, 2)
-        O.LearnDepositRate(2, 1001, 20000)   -- 50.05c on the 1,000c vendor price, still 50c
+      it("learns a rate without repricing while no deposit at its duration was priced", function()
+        ns.EstimateDeposit(1, 1)   -- 12 hours
+        O.LearnDepositRate(2, 50, 1000)
         assert.equal(0, invalidated)
-        assert.near(50.05, ns.EstimateDeposit(1, 2), 1e-9)
+        assert.equal(50, ns.EstimateDeposit(1, 2))
       end)
 
-      it("reprices when the rate moves any deposit priced since the last reprice by a copper", function()
-        O.LearnDepositRate(2, 50, 1000)
+      it("reprices for a rate that changes a priced deposit by a fraction of a copper", function()
+        O.LearnDepositRate(2, 50, 1000)   -- nothing priced yet
         ns.EstimateDeposit(1, 2)
-        vendor = 100000
-        ns.EstimateDeposit(1, 2)   -- 5,000c
-        O.LearnDepositRate(2, 1001, 20000)   -- 5,005c on this vendor price, though 1,000c's stays 50c
+        O.LearnDepositRate(2, 1001, 20000)   -- 50.05c on the 1,000c vendor price: 20 units show a copper more
         assert.equal(1, invalidated)
+        assert.near(50.05, ns.EstimateDeposit(1, 2), 1e-9)
       end)
     end)
 

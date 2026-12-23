@@ -106,17 +106,16 @@ function Outlet.DepositRate(duration)
   return MarketWallDB.depositRate[duration] or Outlet.DEFAULT_DEPOSIT_RATES[duration]
 end
 
-local function Copper(amount) return math.floor(amount + 0.5) end
-
--- The deposits estimated since the last reprice, to the copper: [duration][vendor price] = deposit
+-- The deposits estimated since the last reprice: [duration][vendor price] = deposit. Exact, as
+-- values multiply them by quantities and yields: a fraction of a copper can still show.
 local estimated = { {}, {}, {} }
 
--- Whether the current rates move any deposit estimated since the last reprice by a copper
+-- Whether the current rates change any deposit estimated since the last reprice
 local function MovesAnEstimate()
   for duration, deposits in ipairs(estimated) do
     local rate = Outlet.DepositRate(duration)
     for vendor, deposit in pairs(deposits) do
-      if Copper(vendor * rate) ~= deposit then return true end
+      if vendor * rate ~= deposit then return true end
     end
   end
   return false
@@ -131,8 +130,8 @@ end
 local batching = false
 
 -- Keeps the rate of a real deposit for vendorValue copper of items, the latest one winning. A
--- new rate reprices mob values and disenchant deals, which are kept, only when it moves one of
--- their deposits by a copper; in a batch, at its end.
+-- new rate reprices mob values and disenchant deals, which are kept, only when it changes a
+-- deposit priced since the last reprice; in a batch, at its end.
 function Outlet.LearnDepositRate(duration, deposit, vendorValue)
   if vendorValue <= 0 then return end
   local rate = deposit / vendorValue
@@ -142,7 +141,7 @@ function Outlet.LearnDepositRate(duration, deposit, vendorValue)
 end
 
 -- Runs fn, which may learn a rate from every bag item, and reprices once after it, only when a
--- rate ended up moving a deposit. Rounded deposits give each item a slightly different rate, so
+-- rate ended up changing a priced deposit. Rounded deposits give each item a slightly different rate, so
 -- a whole bag would otherwise reprice once per item, and again on every redraw.
 function Outlet.LearnDepositRates(fn)
   batching = true
@@ -157,6 +156,6 @@ function ns.EstimateDeposit(id, duration)
   local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(ns.BaseID(id))) or 0
   local deposit = vendor * Outlet.DepositRate(duration)
   -- a batch's rates in passing don't count: only where it ends, against where it started
-  if not batching then estimated[duration][vendor] = Copper(deposit) end
+  if not batching then estimated[duration][vendor] = deposit end
   return deposit
 end
