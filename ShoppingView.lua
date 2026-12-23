@@ -78,13 +78,10 @@ local function DividerEntry()
   return { divider = true, cells = cells }
 end
 
--- The next purchase on the button: "Buy next: 14 × Light Feather". An item that is not a
--- commodity buys one auction a press.
+-- The next purchase on the button: "Buy next: 14 × Light Feather"
 local function BuyNextText(plan)
   if not plan then return "Buy next" end
-  local held = ns.ladders[plan.key]
   local units = plan.status == "unscanned" and plan.toBuy or plan.units
-  if held and held.kind == "item" then units = 1 end
   return string.format("Buy next: %d × %s", units, ns.Name(plan.key))
 end
 

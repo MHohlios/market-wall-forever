@@ -15,13 +15,13 @@ local PURCHASE_EVENTS = {
 -- a gear bid's answer, which the game's own buyout dialog waits for too
 local BID_EVENTS = { "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR" }
 
--- a gear bid still unanswered when its purchase was ended: { id, auction }. Its completion is
--- still recorded, whenever it comes.
-local late
+-- gear bids still unanswered when their purchase was ended, oldest first: { id, auction } each.
+-- A completion is still recorded, whenever it comes.
+local late = {}
 
 local function Unregister()
   for i = 1, #PURCHASE_EVENTS do buyer:UnregisterEvent(PURCHASE_EVENTS[i]) end
-  if late then return end
+  if #late > 0 then return end
   for i = 1, #BID_EVENTS do buyer:UnregisterEvent(BID_EVENTS[i]) end
 end
 
@@ -83,15 +83,15 @@ end
 function ns.CancelPurchase(note)
   local purchase = pending
   -- a gear bid already sent may still buy: it stays pending, so nothing else starts, and ends
-  -- once the game answers it. A second cancel, as the auction house closes, ends it now, and
+  -- once the game answers it. A second cancel, or the auction house closing, ends it now, and
   -- the bid's completion is still recorded when it comes.
-  if purchase and purchase.kind == "item" and purchase.bidding and not purchase.cancelled then
+  if purchase and purchase.kind == "item" and purchase.bidding and not purchase.cancelled and ns.ahOpen then
     purchase.cancelled = true
     dialog:Hide()
     return
   end
   if purchase and purchase.kind == "item" and purchase.bidding then
-    late = { id = purchase.id, auction = purchase.bidding }
+    late[#late + 1] = { id = purchase.id, auction = purchase.bidding }
   end
   local onEnd = pending and pending.onEnd
   if pending and pending.kind == "commodity" and C_AuctionHouse.CancelCommoditiesPurchase then
@@ -140,10 +140,15 @@ end
 
 local OnBidAnswer
 
+-- The oldest late bid on auctionID, taken off the list; nil when there is none
+local function TakeLate(auctionID)
+  for i, bid in ipairs(late) do
+    if bid.auction.id == auctionID then return table.remove(late, i) end
+  end
+end
+
 -- A late bid's completion: recorded, with a line of its own, as its purchase already summed up
-local function OnLateCompletion()
-  local bid = late
-  late = nil
+local function OnLateCompletion(bid)
   if not pending then Unregister() end
   ns.AddPosition(bid.id, 1, bid.auction.price)
   ns.Print(string.format("Bought 1 more x %s for %s: a bid sent before the purchase ended.",
@@ -152,13 +157,14 @@ local function OnLateCompletion()
 end
 
 buyer:SetScript("OnEvent", function(_, event, ...)
-  if late and event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and ... == late.auction.id then
-    OnLateCompletion()
+  local bid = event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and TakeLate(...)
+  if bid then
+    OnLateCompletion(bid)
     return
   end
-  -- an error with no bid of a live purchase waiting is the late bid's: it bought nothing
-  if late and event == "AUCTION_HOUSE_SHOW_ERROR" and not (pending and pending.bidding) then
-    late = nil
+  -- an error with no bid of a live purchase waiting answers the oldest late bid: it bought nothing
+  if #late > 0 and event == "AUCTION_HOUSE_SHOW_ERROR" and not (pending and pending.bidding) then
+    table.remove(late, 1)
     if not pending then Unregister() end
     return
   end
@@ -268,7 +274,7 @@ function OnBidAnswer(event, auctionID)
 end
 
 -- Buy every unit priced under limit, or the maxUnits cheapest of them when given. An item that
--- is not a commodity buys them one auction a click. Needs listings scanned within the last two minutes.
+-- is not a commodity buys them one unit a Confirm click. Needs listings scanned within the last two minutes.
 function ns.BuyUnder(id, limit, maxUnits)
   local blocked = ns.TradeBlocked()
   if blocked then ns.Print(blocked) return end
