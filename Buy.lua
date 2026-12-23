@@ -15,8 +15,13 @@ local PURCHASE_EVENTS = {
 -- a gear bid's answer, which the game's own buyout dialog waits for too
 local BID_EVENTS = { "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR" }
 
+-- a gear bid still unanswered when its purchase was ended: { id, auction }. Its completion is
+-- still recorded, whenever it comes.
+local late
+
 local function Unregister()
   for i = 1, #PURCHASE_EVENTS do buyer:UnregisterEvent(PURCHASE_EVENTS[i]) end
+  if late then return end
   for i = 1, #BID_EVENTS do buyer:UnregisterEvent(BID_EVENTS[i]) end
 end
 
@@ -78,11 +83,15 @@ end
 function ns.CancelPurchase(note)
   local purchase = pending
   -- a gear bid already sent may still buy: it stays pending, so nothing else starts, and ends
-  -- once the game answers it. A second cancel, as the auction house closes, ends it now.
+  -- once the game answers it. A second cancel, as the auction house closes, ends it now, and
+  -- the bid's completion is still recorded when it comes.
   if purchase and purchase.kind == "item" and purchase.bidding and not purchase.cancelled then
     purchase.cancelled = true
     dialog:Hide()
     return
+  end
+  if purchase and purchase.kind == "item" and purchase.bidding then
+    late = { id = purchase.id, auction = purchase.bidding }
   end
   local onEnd = pending and pending.onEnd
   if pending and pending.kind == "commodity" and C_AuctionHouse.CancelCommoditiesPurchase then
@@ -131,7 +140,28 @@ end
 
 local OnBidAnswer
 
+-- A late bid's completion: recorded, with a line of its own, as its purchase already summed up
+local function OnLateCompletion()
+  local bid = late
+  late = nil
+  if not pending then Unregister() end
+  ns.AddPosition(bid.id, 1, bid.auction.price)
+  ns.Print(string.format("Bought 1 more x %s for %s: a bid sent before the purchase ended.",
+    ns.Name(bid.id), ns.Money(bid.auction.price)))
+  AfterPurchase(bid.id)
+end
+
 buyer:SetScript("OnEvent", function(_, event, ...)
+  if late and event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and ... == late.auction.id then
+    OnLateCompletion()
+    return
+  end
+  -- an error with no bid of a live purchase waiting is the late bid's: it bought nothing
+  if late and event == "AUCTION_HOUSE_SHOW_ERROR" and not (pending and pending.bidding) then
+    late = nil
+    if not pending then Unregister() end
+    return
+  end
   if not pending then return end
   if pending.kind == "item" then OnBidAnswer(event, ...) return end
   local unitPrice, totalPrice = ...
