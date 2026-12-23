@@ -12,9 +12,12 @@ local PURCHASE_EVENTS = {
   "COMMODITY_PURCHASE_SUCCEEDED",
   "COMMODITY_PURCHASE_FAILED",
 }
+-- a gear bid's answer, which the game's own buyout dialog waits for too
+local BID_EVENTS = { "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR" }
 
 local function Unregister()
   for i = 1, #PURCHASE_EVENTS do buyer:UnregisterEvent(PURCHASE_EVENTS[i]) end
+  for i = 1, #BID_EVENTS do buyer:UnregisterEvent(BID_EVENTS[i]) end
 end
 
 local function GetDialog()
@@ -60,8 +63,11 @@ end
 -- Gear's bids have ended: a one-line summary of what they bought, and a rescan of what is left.
 -- The rescan waits until here, so it can never change the listings between two bids.
 local function EndAuctions(purchase, stopped)
-  if purchase.bought == 0 then return end
+  if purchase.bought == 0 and purchase.failed == 0 then return end
   local line = string.format("Bought %d x %s for %s.", purchase.bought, ns.Name(purchase.id), ns.Money(purchase.spent))
+  if purchase.failed > 0 then
+    line = line .. string.format(" %d %s failed.", purchase.failed, purchase.failed == 1 and "bid" or "bids")
+  end
   if purchase.bought < purchase.wanted then line = line .. " Stopped: " .. stopped .. "." end
   ns.Print(line)
   AfterPurchase(purchase.id)
@@ -114,8 +120,12 @@ local function ShowQuote(totalPrice)
   d:Show()
 end
 
-buyer:SetScript("OnEvent", function(_, event, unitPrice, totalPrice)
+local OnBidAnswer
+
+buyer:SetScript("OnEvent", function(_, event, ...)
   if not pending then return end
+  if pending.kind == "item" then OnBidAnswer(event, ...) return end
+  local unitPrice, totalPrice = ...
   if event == "COMMODITY_PRICE_UPDATED" then
     if pending.onQuote then
       pending.total = totalPrice
@@ -164,10 +174,11 @@ end
 
 local BidOnNextAuction
 
--- Gear buys one auction a Confirm click, since every bid needs its own click. One bid on an item
--- row buys one unit (Scan.lua's ReadItems), so each counts one toward wanted. The dialog stays
--- open on the next cheapest auction under limit until wanted are bought, none is left under
--- limit, the gold runs out or Cancel is clicked.
+-- Gear buys one unit a Confirm click, since every bid needs its own click. One bid of an item
+-- row's price buys one of its units (Scan.lua's ReadItems), so the dialog bids on the cheapest
+-- row under limit until its units are used up, then on the next. Each bid waits for the game's
+-- answer, and only a completed one counts toward wanted. It ends when wanted are bought, none
+-- is left under limit, the gold runs out or Cancel is clicked.
 local function ShowNextAuction()
   local purchase = pending
   local auction = purchase.auctions[1]
@@ -178,25 +189,42 @@ local function ShowNextAuction()
       and "not enough gold for the next at " .. ns.Money(auction.price))
   if stopped then
     pending = nil
+    Unregister()
     if dialog then dialog:Hide() end
     EndAuctions(purchase, stopped)
     return
   end
   local d = GetDialog()
-  d.text:SetText(string.format("Buy %s\nBought %d of %d  ·  next: %s\nEach Confirm buys the next cheapest auction.",
+  d.text:SetText(string.format("Buy %s\nBought %d of %d  ·  next: %s\nEach Confirm buys one at the cheapest price left.",
     ns.Name(purchase.id), purchase.bought, purchase.wanted, ns.Money(auction.price)))
   d.confirm:SetScript("OnClick", BidOnNextAuction)
+  d.confirm:Enable()
   d:Show()
 end
 
 function BidOnNextAuction()
   local purchase = pending
-  if not purchase or purchase.kind ~= "item" then return end
-  -- out of the listings at once, so no later bid lands on it before the rescan
-  local auction = table.remove(purchase.auctions, 1)
-  C_AuctionHouse.PlaceBid(auction.id, auction.price)
-  ns.AddPosition(purchase.id, 1, auction.price)
-  purchase.bought, purchase.spent = purchase.bought + 1, purchase.spent + auction.price
+  if not purchase or purchase.kind ~= "item" or purchase.bidding then return end
+  purchase.bidding = purchase.auctions[1]
+  dialog.confirm:Disable()
+  C_AuctionHouse.PlaceBid(purchase.bidding.id, purchase.bidding.price)
+end
+
+-- auctionID: the completed purchase's, which must be the bid's
+function OnBidAnswer(event, auctionID)
+  local purchase, auction = pending, pending.bidding
+  if not auction or (event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and auctionID ~= auction.id) then return end
+  purchase.bidding = nil
+  if event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+    ns.AddPosition(purchase.id, 1, auction.price)
+    purchase.bought, purchase.spent = purchase.bought + 1, purchase.spent + auction.price
+    auction.qty = auction.qty - 1
+  else
+    purchase.failed = purchase.failed + 1
+    auction.qty = 0   -- sold to someone else, or not buyable: never bid on it again
+  end
+  -- out of the listings once used up, so no later bid lands on it before the rescan
+  if auction.qty <= 0 then table.remove(purchase.auctions, 1) end
   ShowNextAuction()
 end
 
@@ -236,10 +264,11 @@ function ns.BuyUnder(id, limit, maxUnits)
     end
     local under = 0
     for i = 1, #auctions do
-      if auctions[i].price < limit then under = under + 1 end
+      if auctions[i].price < limit then under = under + auctions[i].qty end
     end
     pending = { id = id, kind = "item", auctions = auctions, limit = limit,
-      wanted = math.min(maxUnits or under, under), bought = 0, spent = 0, money = GetMoney() }
+      wanted = math.min(maxUnits or under, under), bought = 0, failed = 0, spent = 0, money = GetMoney() }
+    for i = 1, #BID_EVENTS do buyer:RegisterEvent(BID_EVENTS[i]) end
     ShowNextAuction()
   else
     ns.Print("Nothing is listed for this item right now.")

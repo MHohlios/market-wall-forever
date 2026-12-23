@@ -140,34 +140,18 @@ function View.DefaultMax(key, held)
   return P.Wall(key) or (held and held.ladder[1] and held.ladder[1].p)
 end
 
--- Auctions priced under limit, cheapest first and at most maxUnits of them, one unit each, and
--- what they cost in total
-local function AuctionsUnder(auctions, limit, maxUnits)
-  local units, cost = 0, 0
-  for _, auction in ipairs(auctions) do
-    if auction.price >= limit or units >= maxUnits then break end
-    units, cost = units + 1, cost + auction.price
-  end
-  return units, cost
-end
-
 -- What Buy N at most max each buys from a ladder. n: typed, never more than are listed, else
 -- 1 (0 when nothing is at or under max); without listings or a max, as typed or 0. units and cost: the
 -- cheapest n units at or under max. levels: how many of the cheapest price levels that takes,
--- the rows to highlight. auctions: gear's (held.auctions), which ns.BuyUnder bids on one unit
--- each, so units and cost come from them instead.
-function View.Plan(ladder, max, typed, auctions)
+-- the rows to highlight.
+function View.Plan(ladder, max, typed)
   local plan = { n = typed or 0, units = 0, cost = 0, levels = 0 }
   if not (ladder and max) then return plan end
   local listed = 0
   for _, tier in ipairs(ladder) do listed = listed + tier.q end
   -- prices are whole copper, so under max + 1 is at most max
   plan.n = typed and math.min(typed, listed) or math.min(1, (W.UnitsUnder(ladder, max + 1)))
-  if auctions then
-    plan.units, plan.cost = AuctionsUnder(auctions, max + 1, plan.n)
-  else
-    plan.units, plan.cost = W.UnitsUnder(ladder, max + 1, plan.n)
-  end
+  plan.units, plan.cost = W.UnitsUnder(ladder, max + 1, plan.n)
   local taken = 0
   for i, tier in ipairs(ladder) do
     if taken >= plan.units then break end
@@ -496,7 +480,7 @@ local function RefreshPlan()
   local key = selected
   local held = ns.ladders[key]
   if not maxEdited then maxEach = View.DefaultMax(key, held) end
-  local plan = View.Plan(held and held.ladder, maxEach, typedN, held and held.kind == "item" and held.auctions)
+  local plan = View.Plan(held and held.ladder, maxEach, typedN)
   RefreshListings(key, held, plan)
   if not page.max:HasFocus() then page.max:SetText(maxEach and ns.MoneyText(maxEach) or "") end
   if not page.n:HasFocus() then page.n:SetText(tostring(plan.n)) end

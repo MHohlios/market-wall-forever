@@ -103,13 +103,10 @@ describe("the Buy tab", function()
       assert.same({ 25, 0 }, { V.Plan(nil, 40, 25).n, V.Plan(nil, 40, 25).units })
     end)
 
-    it("plans gear over its cheapest auctions under max, one unit each", function()
-      local gear = Ladder({ { 19000, 1 }, { 20000, 1 }, { 21000, 2 } })
-      local auctions = { { id = 1, price = 19000 }, { id = 2, price = 20000 }, { id = 3, price = 21000 } }
-      local plan = V.Plan(gear, 20000, 10, auctions)
-      assert.same({ 4, 2, 39000 }, { plan.n, plan.units, plan.cost })
-      assert.equal("Buys 2 units, total 3g 90s, average 1g 95s", addon.Plain(V.PlanText(plan)))
-      assert.same({ 1, 1 }, { V.Plan(gear, 20000, nil, auctions).n, V.Plan(gear, 20000, nil, auctions).units })
+    it("plans gear by its rows' units, as one bid buys one of a row's units", function()
+      local plan = V.Plan(Ladder({ { 5918, 22 }, { 6123, 39 } }), 6200, 10)
+      assert.same({ 10, 10, 59180 }, { plan.n, plan.units, plan.cost })
+      assert.equal("Buys 10 units, total 5g 91s 80c, average 59s 18c", addon.Plain(V.PlanText(plan)))
     end)
 
     it("hovers its listing notes without Price each's \"your price\"", function()
@@ -152,13 +149,15 @@ describe("the Buy tab", function()
     end)
   end)
 
-  describe("Buy N of gear, one auction a Confirm click", function()
+  describe("Buy N of gear, one unit a Confirm click", function()
     local frames, bids, rescans, money, confirm, dialogText
 
-    local function Gear(prices)
-      local auctions = {}
-      for i, price in ipairs(prices) do auctions[i] = { id = i, price = price } end
-      ns.ladders[7] = { ladder = Ladder({}), t = os.time(), kind = "item", auctions = auctions }
+    -- rows: { price, qty } per item search row, cheapest first, auction IDs 1, 2, ...
+    local function Gear(rows)
+      local auctions, levels = {}, {}
+      for i, row in ipairs(rows) do auctions[i] = { id = i, price = row[1], qty = row[2] } end
+      for i, row in ipairs(rows) do levels[i] = row end
+      ns.ladders[7] = { ladder = Ladder(levels), t = os.time(), kind = "item", auctions = auctions }
     end
 
     -- Buy N at most max each, holding on to the dialog's Confirm button and its text
@@ -169,6 +168,12 @@ describe("the Buy tab", function()
         if frames[i].scripts.OnClick then confirm = confirm or frames[i] end
         if rawget(frames[i], "text") then frames[i].text.SetText = function(_, text) dialogText = addon.Plain(text) end end
       end
+    end
+
+    -- Confirm, and the game completes the bid
+    local function Bought()
+      confirm.scripts.OnClick()
+      fire("AUCTION_HOUSE_PURCHASE_COMPLETED", bids[#bids][1])
     end
 
     local function Last() return addon.Plain(printed[#printed]) end
@@ -185,35 +190,53 @@ describe("the Buy tab", function()
       _G.C_AuctionHouse = { PlaceBid = function(id, amount) bids[#bids + 1] = { id, amount } end }
     end)
 
-    it("bids on the cheapest auction each click, shows progress, and stops at N", function()
-      Gear({ 100, 110, 120, 130 })
+    it("bids on the cheapest row each click, shows progress, and stops at N", function()
+      Gear({ { 100, 1 }, { 110, 1 }, { 120, 1 }, { 130, 1 } })
       Buy(200, 3)
-      confirm.scripts.OnClick()
+      Bought()
       assert.matches("Bought 1 of 3  ·  next: 1s 10c", dialogText, 1, true)
-      confirm.scripts.OnClick()
+      Bought()
       assert.equal(0, rescans)   -- no rescan between bids
-      confirm.scripts.OnClick()
+      Bought()
       assert.same({ { 1, 100 }, { 2, 110 }, { 3, 120 } }, bids)
       assert.is_false(ns.HasPendingPurchase())
       assert.matches("^Bought 3 x .* for 3s 30c%.$", Last())
-      assert.same({ { id = 4, price = 130 } }, ns.ladders[7].auctions)
+      assert.same({ { id = 4, price = 130, qty = 1 } }, ns.ladders[7].auctions)
       assert.equal(1, rescans)
       assert.same({ qty = 3, cost = 330 }, ns.R().pos[7])
     end)
 
-    it("buys one auction with N at its default of 1", function()
-      Gear({ 100, 110 })
+    it("buys a grouped row's units one bid each, then the next row's, and never past N", function()
+      Gear({ { 100, 2 }, { 110, 5 } })
+      Buy(200, 4)
+      for _ = 1, 4 do Bought() end
+      assert.same({ { 1, 100 }, { 1, 100 }, { 2, 110 }, { 2, 110 } }, bids)
+      assert.is_false(ns.HasPendingPurchase())
+      assert.same({ { id = 2, price = 110, qty = 3 } }, ns.ladders[7].auctions)
+      assert.same({ qty = 4, cost = 420 }, ns.R().pos[7])
+    end)
+
+    it("reaches N on the Green Silk Pack's grouped rows", function()
+      Gear({ { 5918, 22 }, { 6123, 39 } })
+      Buy(6200, 10)
+      for _ = 1, 10 do Bought() end
+      assert.equal(10, #bids)
+      assert.matches("^Bought 10 x ", Last())
+    end)
+
+    it("buys one with N at its default of 1", function()
+      Gear({ { 100, 3 } })
       Buy(200, 1)
-      confirm.scripts.OnClick()
+      Bought()
       assert.same({ { 1, 100 } }, bids)
       assert.is_false(ns.HasPendingPurchase())
     end)
 
     it("never bids over max each", function()
-      Gear({ 100, 110, 300 })
+      Gear({ { 100, 1 }, { 110, 1 }, { 300, 1 } })
       Buy(200, 10)
-      confirm.scripts.OnClick()
-      confirm.scripts.OnClick()
+      Bought()
+      Bought()
       assert.same({ { 1, 100 }, { 2, 110 } }, bids)
       assert.is_false(ns.HasPendingPurchase())
       assert.matches("^Bought 2 x .* for 2s 10c%.$", Last())
@@ -221,19 +244,43 @@ describe("the Buy tab", function()
 
     it("stops when the gold left cannot pay for the next, though the game's gold lags", function()
       money = 250
-      Gear({ 100, 110, 120 })
+      Gear({ { 100, 1 }, { 110, 1 }, { 120, 1 } })
       Buy(200, 3)
-      confirm.scripts.OnClick()
-      confirm.scripts.OnClick()
+      Bought()
+      Bought()
       assert.same({ { 1, 100 }, { 2, 110 } }, bids)
       assert.is_false(ns.HasPendingPurchase())
       assert.matches("Bought 2 x .* Stopped: not enough gold for the next at 1s 20c%.$", Last())
     end)
 
-    it("stops on Cancel with a summary of what it bought", function()
-      Gear({ 100, 110, 120 })
-      Buy(200, 3)
+    it("counts only completed bids, and drops an auction the game refused", function()
+      Gear({ { 100, 3 }, { 110, 1 } })
+      Buy(200, 2)
       confirm.scripts.OnClick()
+      confirm.scripts.OnClick()   -- clicked again while the bid waits: no second bid
+      assert.equal(1, #bids)
+      fire("AUCTION_HOUSE_SHOW_ERROR", 1)
+      assert.is_nil(ns.R().pos[7])
+      Bought()
+      assert.same({ { 1, 100 }, { 2, 110 } }, bids)
+      assert.is_false(ns.HasPendingPurchase())
+      assert.matches("^Bought 1 x .* for 1s 10c%. 1 bid failed%. Stopped: nothing else under", Last())
+      assert.same({ qty = 1, cost = 110 }, ns.R().pos[7])
+    end)
+
+    it("ignores another auction's completed purchase", function()
+      Gear({ { 100, 1 }, { 110, 1 } })
+      Buy(200, 2)
+      confirm.scripts.OnClick()
+      fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 99)
+      assert.is_nil(ns.R().pos[7])
+      assert.is_true(ns.HasPendingPurchase())
+    end)
+
+    it("stops on Cancel with a summary of what it bought", function()
+      Gear({ { 100, 1 }, { 110, 1 }, { 120, 1 } })
+      Buy(200, 3)
+      Bought()
       ns.CancelPurchase()
       assert.same({ { 1, 100 } }, bids)
       assert.matches("Bought 1 x .* for 1s%. Stopped: cancelled%.$", Last())
@@ -241,7 +288,7 @@ describe("the Buy tab", function()
     end)
 
     it("prints nothing and rescans nothing when cancelled before a bid", function()
-      Gear({ 100 })
+      Gear({ { 100, 1 } })
       Buy(200, 3)
       local before = #printed
       ns.CancelPurchase()
@@ -249,11 +296,11 @@ describe("the Buy tab", function()
     end)
 
     it("keeps bidding on its own listings when a rescan replaces them mid-way", function()
-      Gear({ 100, 110 })
+      Gear({ { 100, 1 }, { 110, 1 } })
       Buy(200, 2)
-      confirm.scripts.OnClick()
-      Gear({ 100, 110 })   -- a rescan that still lists the auction just bought
-      confirm.scripts.OnClick()
+      Bought()
+      Gear({ { 100, 1 }, { 110, 1 } })   -- a rescan that still lists the auction just bought
+      Bought()
       assert.same({ { 1, 100 }, { 2, 110 } }, bids)
     end)
   end)

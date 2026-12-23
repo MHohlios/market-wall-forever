@@ -67,6 +67,7 @@ describe("a live search", function()
       if frames[i].scripts.OnClick then confirm = frames[i] break end
     end
     confirm.scripts.OnClick()
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 2)
     assert.same({ { 2, 5918 } }, bids)
     assert.same({ qty = 1, cost = 5918 }, ns.R().pos[5764])
   end)
