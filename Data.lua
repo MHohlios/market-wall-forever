@@ -76,9 +76,17 @@ function ns.StatsFor(id)
   return W.Stats(ns.DayWalls(id), TodayWall(id))
 end
 
--- Days of data behind an item's numbers: past days in the baseline window, plus today
+-- Days of data behind an item's numbers: past days in the baseline window, as ns.DayWalls
+-- holds them, plus today
 function ns.DaysOfData(id)
-  return #ns.DayWalls(id) + (TodayWall(id) and 1 or 0)
+  local days = ns.R().days[id]
+  if not days then return 0 end
+  local today = ns.Today()
+  local from, n = today - ns.Cfg("baselineDays"), 0
+  for day in pairs(days) do
+    if day < today and day >= from then n = n + 1 end
+  end
+  return n + (TodayWall(id) and 1 or 0)
 end
 
 -- "Days before data is reliable", held to 1 through one day past the baseline window, the most

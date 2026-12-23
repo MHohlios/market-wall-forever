@@ -279,30 +279,43 @@ function ns.IsGear(key)
   return classID == WEAPON or classID == ARMOR
 end
 
+-- What decides an item's disenchant odds: its quality, item level and class, or the item itself
+-- when it has odds of its own (a Forever estimate, or none at all)
+local function KindOf(id, quality, level, classID)
+  if NO_DISENCHANT[id] or ns.HasForeverEstimate(id, quality) then return id end
+  return quality .. ":" .. level .. ":" .. classID
+end
+
 -- One disenchant deal: uncommon or better weapons and armor whose net disenchant value, after
 -- the cut and the deposits on reselling the materials (Outlet.Net, as the tooltip shows it),
 -- beats the price. Nil otherwise, and true as well while the item's data is still loading.
-local function Deal(id, price, cut, depositOf)
+-- nets: each kind's net value and odds so far, false for none, as one kind disenchants alike.
+local function Deal(id, price, cut, depositOf, nets)
   local _, _, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(ns.BaseID(id))
   if not quality then return nil, true end
   if not (quality >= UNCOMMON and (classID == WEAPON or classID == ARMOR)) then return nil end
-  local value, odds, deposits = ns.DisenchantValue(id, depositOf)
-  if not value then return nil end
-  value = ns.Outlet.Net(value, cut, deposits)
-  local profit = value - price
+  local kind = KindOf(ns.BaseID(id), quality, level, classID)
+  local net = nets[kind]
+  if net == nil then
+    local value, odds, deposits = ns.DisenchantValue(id, depositOf)
+    net = value and { value = ns.Outlet.Net(value, cut, deposits), odds = odds } or false
+    nets[kind] = net
+  end
+  if not net then return nil end
+  local profit = net.value - price
   local pct = profit / price
   if profit <= 0 then return nil end
-  return { id = id, price = price, value = value, profit = profit, pct = pct,
-    odds = odds, skill = ns.DisenchantSkill(level) }
+  return { id = id, price = price, value = net.value, profit = profit, pct = pct,
+    odds = net.odds, skill = ns.DisenchantSkill(level) }
 end
 
 -- prices: { [price key] = cheapest buyout }; depositOf(materialID): the one-unit deposit to list a
 -- material. Returns the deals, most profit first, before the thresholds (ns.PassesDisenchant),
 -- and the prices of items whose data is still loading, to try again once it arrives.
 function ns.FindDisenchantDeals(prices, cut, depositOf)
-  local deals, loading = {}, {}
+  local deals, loading, nets = {}, {}, {}
   for id, price in pairs(prices) do
-    local deal, isLoading = Deal(id, price, cut, depositOf)
+    local deal, isLoading = Deal(id, price, cut, depositOf, nets)
     if deal then
       deals[#deals + 1] = deal
     elseif isLoading then

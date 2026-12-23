@@ -91,6 +91,25 @@ describe("FindDisenchantDeals", function()
     assert.equal(50, d.skill)
   end)
 
+  it("values each item as it would alone, when it shares its kind or only seems to", function()
+    ns.LatestWall = function(id) return id end   -- every material priced differently
+    Item(1001, UNCOMMON, 30, WEAPON)
+    Item(1002, UNCOMMON, 30, WEAPON)        -- the same kind as 1001
+    Item(1003, UNCOMMON, 30, ARMOR)         -- another class
+    Item(LOW_CRAFT_ID, UNCOMMON, 30, WEAPON)   -- its own estimate, though 1001's quality, level and class
+    local alone = {}
+    for _, id in ipairs({ 1001, 1002, 1003, LOW_CRAFT_ID }) do
+      alone[id] = ns.FindDisenchantDeals({ [id] = 1 }, CUT, NO_DEPOSITS)[1].value
+    end
+    local together = {}
+    for _, d in ipairs(ns.FindDisenchantDeals({ [1001] = 1, [1002] = 1, [1003] = 1, [LOW_CRAFT_ID] = 1 }, CUT, NO_DEPOSITS)) do
+      together[d.id] = d.value
+    end
+    assert.same(alone, together)
+    assert.are_not.equal(alone[1001], alone[LOW_CRAFT_ID])
+    assert.are_not.equal(alone[1001], alone[1003])
+  end)
+
   it("names your own disenchants after the table they blend with", function()
     Item(1001, UNCOMMON, 10, ARMOR)
     local key = ns.DisenchantLog.SampleKey(1001, UNCOMMON, 10, ARMOR, false)
@@ -230,6 +249,7 @@ describe("a full scan's Disenchant list", function()
     while not read.ticker.cancelled do read.fn() end
     tickers[2].fn()   -- the first batch of deals, its gear's data still loading
     loaded = true
+    for i = 1, 301 do fire("GET_ITEM_INFO_RECEIVED", 1000 + i, true) end
     RunTickers()
     assert.equal(301, #ns.disenchants)
   end)
