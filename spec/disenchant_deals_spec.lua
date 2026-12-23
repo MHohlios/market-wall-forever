@@ -138,12 +138,13 @@ describe("PassesDisenchant", function()
 end)
 
 describe("a full scan's Disenchant list", function()
-  local ns, fire, loaded, tickers, vendor
+  local ns, fire, loaded, tickers, vendor, latestWall
 
   before_each(function()
     ns, fire = addon.Load()
     fire("ADDON_LOADED", addon.ADDON)
     local prices = { [STRANGE_DUST] = 100, [LESSER_MAGIC_ESSENCE] = 1000 }
+    latestWall = ns.LatestWall
     ns.LatestWall = function(id) return prices[id] end
     loaded, vendor = false, 0
     _G.C_Item = {
@@ -194,6 +195,61 @@ describe("a full scan's Disenchant list", function()
     assert.equal(300, ns.disenchants[1].price)
   end)
 
+  -- auctions: { { link, buyout, quantity }, ... }, by replicate index from 0
+  local function Listed(auctions)
+    local house = _G.C_AuctionHouse
+    house.GetNumReplicateItems = function() return #auctions end
+    house.GetReplicateItemInfo = function(i)
+      local a = auctions[i + 1]
+      return "item", nil, a[3] or 1, nil, nil, nil, nil, nil, nil, a[2], nil, nil, nil, nil, nil, nil, ns.ItemID(a[1])
+    end
+    house.GetReplicateItemLink = function(i) return auctions[i + 1][1] end
+  end
+
+  local function Scan()
+    ns.fullScanRunning = true
+    ns.OnReplicateReady()
+    RunTickers()
+  end
+
+  it("adds every suffix of an item whose data arrives after the scan ends", function()
+    Listed({ { "item:1001::::::14299", 300 }, { "item:1001::::::14300", 250 } })
+    Scan()
+    loaded = true
+    fire("GET_ITEM_INFO_RECEIVED", 1001, true)
+    assert.same({ "1001:14300", "1001:14299" }, { ns.disenchants[1].id, ns.disenchants[2].id })
+  end)
+
+  it("adds gear whose item data arrives while the scan still prices deals", function()
+    local auctions = {}
+    for i = 1, 301 do auctions[i] = { "item:" .. (1000 + i), 300 } end   -- two batches of gear
+    Listed(auctions)
+    ns.fullScanRunning = true
+    ns.OnReplicateReady()
+    local read = tickers[1]
+    while not read.ticker.cancelled do read.fn() end
+    tickers[2].fn()   -- the first batch of deals, its gear's data still loading
+    loaded = true
+    RunTickers()
+    assert.equal(301, #ns.disenchants)
+  end)
+
+  it("prices its gear at the walls its materials get in the same scan", function()
+    ns.LatestWall = latestWall
+    _G.C_Item.GetItemInfoInstant = function(id) return id, "", "", "", 0, id == 1001 and ARMOR or CONSUMABLE end
+    loaded = true
+    local yesterday = ns.Today() - 1
+    ns.R().days[STRANGE_DUST] = { [yesterday] = { 50, 50, 50, 20, 50 } }
+    ns.R().days[LESSER_MAGIC_ESSENCE] = { [yesterday] = { 500, 500, 500, 20, 500 } }
+    -- enough other items that the materials and the gear can fall in different batches
+    local auctions = { { "item:1001", 300 }, { "item:" .. STRANGE_DUST, 2000, 20 }, { "item:" .. LESSER_MAGIC_ESSENCE, 20000, 20 } }
+    for i = 1, 400 do auctions[#auctions + 1] = { "item:" .. (20000 + i), 100 } end
+    Listed(auctions)
+    Scan()
+    assert.equal(1, #ns.disenchants)
+    assert.near(399, ns.disenchants[1].value, 1e-6)   -- at today's 100 and 1000, not yesterday's
+  end)
+
   describe("repricing when the deposits change", function()
     -- materials at a 200c vendor price, 1.5 expected per disenchant: 45 in deposits at 12h
     -- (354 net, 54 profit at 300c) and 180 at 48h (219 net, a loss)
@@ -218,6 +274,17 @@ describe("a full scan's Disenchant list", function()
 
     it("drops a deal that no longer pays once a higher deposit rate is learned", function()
       ns.Outlet.LearnDepositRate(1, 120, 200)   -- 60% at 12h
+      assert.same({}, ns.DisenchantDeals())
+    end)
+
+    it("reprices the next scan's deals when the deposits change while it prices them", function()
+      ns.fullScanRunning = true
+      ns.OnReplicateReady()
+      local read = tickers[#tickers]
+      while not read.ticker.cancelled do read.fn() end   -- the deals are priced from here on
+      MarketWallDB.cfg.sellDuration = 3
+      ns.DisenchantDepositsChanged()
+      RunTickers()
       assert.same({}, ns.DisenchantDeals())
     end)
   end)
