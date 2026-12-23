@@ -50,8 +50,26 @@ local function GetDialog()
   return dialog
 end
 
+local function AfterPurchase(id)
+  -- refresh the listings for this item so the screen shows what is left
+  C_Timer.After(1, function()
+    if ns.CanTrade() and not ns.scanState.running then ns.StartWatchScan({ id }) end
+  end)
+end
+
+-- Gear's bids have ended: a one-line summary of what they bought, and a rescan of what is left.
+-- The rescan waits until here, so it can never change the listings between two bids.
+local function EndAuctions(purchase, stopped)
+  if purchase.bought == 0 then return end
+  local line = string.format("Bought %d x %s for %s.", purchase.bought, ns.Name(purchase.id), ns.Money(purchase.spent))
+  if purchase.bought < purchase.wanted then line = line .. " Stopped: " .. stopped .. "." end
+  ns.Print(line)
+  AfterPurchase(purchase.id)
+end
+
 -- note: why, passed to the purchase's onEnd so its owner knows nothing was bought
 function ns.CancelPurchase(note)
+  local purchase = pending
   local onEnd = pending and pending.onEnd
   if pending and pending.kind == "commodity" and C_AuctionHouse.CancelCommoditiesPurchase then
     C_AuctionHouse.CancelCommoditiesPurchase()
@@ -59,14 +77,8 @@ function ns.CancelPurchase(note)
   pending = nil
   Unregister()
   if dialog then dialog:Hide() end
+  if purchase and purchase.kind == "item" then EndAuctions(purchase, "cancelled") end
   if onEnd then onEnd(false, note or "Purchase cancelled") end
-end
-
-local function AfterPurchase(id)
-  -- refresh the listings for this item so the screen shows what is left
-  C_Timer.After(1, function()
-    if ns.CanTrade() and not ns.scanState.running then ns.StartWatchScan({ id }) end
-  end)
 end
 
 -- A purchase that ended without buying. Callers with their own onEnd decide what happens next.
@@ -150,8 +162,46 @@ function ns.StartCommodityPurchase(id, qty, maxTotal, onQuote, onEnd)
   return pending
 end
 
+local BidOnNextAuction
+
+-- Gear buys one auction a Confirm click, since every bid needs its own click. One bid on an item
+-- row buys one unit (Scan.lua's ReadItems), so each counts one toward wanted. The dialog stays
+-- open on the next cheapest auction under limit until wanted are bought, none is left under
+-- limit, the gold runs out or Cancel is clicked.
+local function ShowNextAuction()
+  local purchase = pending
+  local auction = purchase.auctions[1]
+  local stopped = (purchase.bought >= purchase.wanted and "done")
+    or ((not auction or auction.price >= purchase.limit) and "nothing else under " .. ns.Money(purchase.limit))
+    -- the gold the game shows may lag the bids just placed
+    or (math.min(GetMoney(), purchase.money - purchase.spent) < auction.price
+      and "not enough gold for the next at " .. ns.Money(auction.price))
+  if stopped then
+    pending = nil
+    if dialog then dialog:Hide() end
+    EndAuctions(purchase, stopped)
+    return
+  end
+  local d = GetDialog()
+  d.text:SetText(string.format("Buy %s\nBought %d of %d  ·  next: %s\nEach Confirm buys the next cheapest auction.",
+    ns.Name(purchase.id), purchase.bought, purchase.wanted, ns.Money(auction.price)))
+  d.confirm:SetScript("OnClick", BidOnNextAuction)
+  d:Show()
+end
+
+function BidOnNextAuction()
+  local purchase = pending
+  if not purchase or purchase.kind ~= "item" then return end
+  -- out of the listings at once, so no later bid lands on it before the rescan
+  local auction = table.remove(purchase.auctions, 1)
+  C_AuctionHouse.PlaceBid(auction.id, auction.price)
+  ns.AddPosition(purchase.id, 1, auction.price)
+  purchase.bought, purchase.spent = purchase.bought + 1, purchase.spent + auction.price
+  ShowNextAuction()
+end
+
 -- Buy every unit priced under limit, or the maxUnits cheapest of them when given. An item that
--- is not a commodity buys one auction per call. Needs listings scanned within the last two minutes.
+-- is not a commodity buys them one auction a click. Needs listings scanned within the last two minutes.
 function ns.BuyUnder(id, limit, maxUnits)
   local blocked = ns.TradeBlocked()
   if blocked then ns.Print(blocked) return end
@@ -174,7 +224,8 @@ function ns.BuyUnder(id, limit, maxUnits)
     local purchase = ns.StartCommodityPurchase(id, units, cost)
     if purchase then purchase.unitLimit = limit end   -- the quote's unit price must stay under limit too
   elseif held.kind == "item" then
-    local auction = held.auctions and held.auctions[1]
+    local auctions = held.auctions or {}
+    local auction = auctions[1]
     if not auction or auction.price >= limit then
       ns.Print("Nothing is listed under " .. ns.Money(limit) .. ".")
       return
@@ -183,23 +234,13 @@ function ns.BuyUnder(id, limit, maxUnits)
       ns.Print("Not enough gold: that costs " .. ns.Money(auction.price) .. ".")
       return
     end
-    pending = { id = id, qty = 1, maxTotal = auction.price, total = auction.price, kind = "item", auctionID = auction.id }
-    local d = GetDialog()
-    d.text:SetText(string.format("Buy 1 x %s\nTotal: %s\nThis buys the cheapest single auction.",
-      ns.Name(id), ns.Money(auction.price)))
-    d.confirm:SetScript("OnClick", function()
-      if pending and pending.kind == "item" then
-        C_AuctionHouse.PlaceBid(pending.auctionID, pending.maxTotal)
-        -- until the rescan reads the listings again, another press must not bid on this auction
-        if held.auctions[1] == auction then table.remove(held.auctions, 1) end
-        ns.AddPosition(pending.id, pending.qty, pending.maxTotal)
-        local bought = pending.id
-        pending = nil
-        d:Hide()
-        AfterPurchase(bought)
-      end
-    end)
-    d:Show()
+    local under = 0
+    for i = 1, #auctions do
+      if auctions[i].price < limit then under = under + 1 end
+    end
+    pending = { id = id, kind = "item", auctions = auctions, limit = limit,
+      wanted = math.min(maxUnits or under, under), bought = 0, spent = 0, money = GetMoney() }
+    ShowNextAuction()
   else
     ns.Print("Nothing is listed for this item right now.")
   end

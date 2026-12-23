@@ -123,7 +123,7 @@ local function OutletLines(add, id, count, details)
     OutletRow(add, "Make " .. product, CONVERSION, best, converted or product .. " not scanned",
       convertedThin and "(thin market)" or nil)
     if details then
-      add(DETAIL .. DIM .. conversion.inputs .. " " .. conversion.input .. " → 1 " .. conversion.output .. "|r", "")
+      add(DETAIL .. DIM .. "1 " .. conversion.output .. " from " .. conversion.inputs .. " " .. conversion.input .. "|r", "")
     end
   end
 

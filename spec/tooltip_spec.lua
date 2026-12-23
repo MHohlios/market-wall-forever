@@ -557,12 +557,12 @@ describe("item tooltip lines", function()
 
       it("shows the recipe under the Make row only while Shift is held", function()
         ns.TooltipLines.Add(tooltip, IRON_ORE)
-        assert.is_nil(Find("ore → "))
+        assert.is_nil(Find(" from 1 ore"))
 
         shift = true
         tooltip = NewTooltip()
         ns.TooltipLines.Add(tooltip, IRON_ORE)
-        assert.equal(Find("Make Iron Bar|r") + 1, Find("      " .. DIM .. "1 ore → 1 bar|r|"))
+        assert.equal(Find("Make Iron Bar|r") + 1, Find("      " .. DIM .. "1 bar from 1 ore|r|"))
       end)
 
       it("leaves the market bright and the stack on it when bars net less", function()
@@ -594,7 +594,7 @@ describe("item tooltip lines", function()
         shift = true
         ns.TooltipLines.Add(tooltip, LINEN)
         assert.truthy(Find("  " .. BRIGHT .. "Make Bolt of Linen Cloth|r|" .. WHITE .. ns.Money(47.5)))
-        assert.truthy(Find("2 cloth → 1 bolt"))
+        assert.truthy(Find("1 bolt from 2 cloth"))
       end)
 
       it("takes 8 Dark Iron Ore for a bar", function()
@@ -606,7 +606,7 @@ describe("item tooltip lines", function()
         shift = true
         ns.TooltipLines.Add(tooltip, DARK_ORE)
         assert.truthy(Find("  " .. BRIGHT .. "Make Dark Iron Bar|r|" .. WHITE .. ns.Money(950)))
-        assert.truthy(Find("8 ore → 1 bar"))
+        assert.truthy(Find("1 bar from 8 ore"))
       end)
 
       it("keeps only a price in the right column of every row, notes going on the left", function()
