@@ -44,6 +44,13 @@ describe("tuning the deal lists", function()
       assert.same({}, Ids(ui.SnipeData()))
       assert.equal(3, #ns.snipes)
     end)
+
+    it("filters the next full scan's candidates once they replace the list", function()
+      assert.same({ 1 }, Ids(ui.SnipeData()))
+      local new = { id = 4, wall = 100, min = 50, units = 10, cost = 500, profit = 400, discount = 0.47, total = 200, days = 5 }
+      ns.snipes = { new, ns.snipes[1] }
+      assert.same({ 4, 1 }, Ids(ui.SnipeData()))
+    end)
   end)
 
   describe("Dips", function()

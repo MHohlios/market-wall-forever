@@ -874,7 +874,7 @@ ui.WatchData = WatchData   -- for specs
 -- The lists show the last full scan's candidates that pass the thresholds as they are now
 local function SnipeData()
   local data = {}
-  for i, s in ipairs(ns.Passing(ns.snipes, ns.PassesSnipe)) do
+  for i, s in ipairs(ns.PassingSnipes()) do
     data[i] = { id = s.id,
       cells = { ns.ColorName(s.id), s.min, tostring(s.units), s.cost, s.wall, s.profit, Pct(s.discount) },
       sort = { ns.Name(s.id), s.min, s.units, s.cost, s.wall, s.profit, s.discount },
@@ -887,7 +887,7 @@ ui.SnipeData = SnipeData   -- for specs
 
 local function DipData()
   local data = {}
-  for i, d in ipairs(ns.Passing(ns.dips, ns.PassesDip)) do
+  for i, d in ipairs(ns.PassingDips()) do
     data[i] = { id = d.id,
       cells = { ns.ColorName(d.id), d.wall, d.median, Pct(d.under), tostring(d.total), d.profit },
       sort = { ns.Name(d.id), d.wall, d.median, d.under, d.total, d.profit },

@@ -435,17 +435,18 @@ function ns.FullScanCooldown()
   return left
 end
 
--- Turn accumulated { [price key] = { [unitPrice] = units } } into records, snipes, dips and disenchant deals
-local function Finalize(maps, names, stamp)
+-- Turn accumulated { [price key] = { [unitPrice] = units } } into records, snipes, dips and
+-- disenchant deals. gear: the set of keys that are weapons or armor.
+local function Finalize(maps, names, gear, stamp)
   local r = ns.R()
   -- gear last: its disenchant deals are priced as it is recorded, so they find their
   -- materials at today's walls, a batch a frame instead of all on the last one
-  local ids, gear = {}, {}
+  local ids, gearIDs = {}, {}
   for id in pairs(maps) do
-    if ns.IsGear(id) then gear[#gear + 1] = id else ids[#ids + 1] = id end
+    if gear[id] then gearIDs[#gearIDs + 1] = id else ids[#ids + 1] = id end
   end
   local firstGear = #ids + 1
-  for _, id in ipairs(gear) do ids[#ids + 1] = id end
+  for _, id in ipairs(gearIDs) do ids[#ids + 1] = id end
   for id, name in pairs(names) do r.names[id] = name end
   local snipes, dips = {}, {}
   local gearPrices = {}   -- cheapest buyout of each weapon and armor item, for disenchant deals
@@ -455,17 +456,21 @@ local function Finalize(maps, names, stamp)
   local changesBefore = depositChanges
   local minSupply = ns.Cfg("minSupply")
   local index = 1
-  local STEP = 300
-  local ticker
+  local STEP = 200
+  local ticker, sorted
   ticker = C_Timer.NewTicker(0, function()
-    -- the lists are set on a frame of their own, after the last batch
-    if index > #ids then
-      ticker:Cancel()
+    -- after the last batch, one frame sorts the lists and the next sets them
+    if index > #ids and not sorted then
       table.sort(snipes, function(a, b) return a.profit > b.profit end)
       table.sort(dips, function(a, b) return a.under > b.under end)
+      sorted = true
+      return
+    end
+    if index > #ids then
+      ticker:Cancel()
       ns.ClearStaleBait(stamp)
       ns.snipes, ns.dips = snipes, dips
-      -- gear still loading now waits to join the list shown
+      -- gear still loading now waits to join the list shown, so its deals are sorted here
       table.sort(pricing.deals, function(a, b) return a.profit > b.profit end)
       ns.disenchants, loadingGear, pricing = pricing.deals, pricing.waiting, nil
       ListenForGear()
@@ -476,7 +481,7 @@ local function Finalize(maps, names, stamp)
       r.supplied = supplied
       ns.Mobs.Invalidate()
       ns.fullScanRunning = false
-      local shownSnipes, shownDips = #ns.Passing(snipes, ns.PassesSnipe), #ns.Passing(dips, ns.PassesDip)
+      local shownSnipes, shownDips = #ns.PassingSnipes(), #ns.PassingDips()
       Status(string.format("Full scan complete: %d items, %d snipes, %d dips", #ids, shownSnipes, shownDips))
       ns.Print(string.format("Full scan complete: %d items recorded, %d snipes, %d dips.", #ids, shownSnipes, shownDips))
       if shownSnipes > 0 and ns.Cfg("sound") and PlaySound then
@@ -517,9 +522,10 @@ end
 
 local LINK_TRIES = 10   -- seconds a full scan waits for uncached gear's links
 
--- Adds auction i to maps and names. False, adding nothing, for gear whose link is still
--- loading: only the link tells its random suffix, so it never goes under the bare item ID.
-local function ReadAuction(i, maps, names)
+-- Adds auction i to maps and names, and its key to gear when it is weapons or armor. False,
+-- adding nothing, for gear whose link is still loading: only the link tells its random suffix,
+-- so it never goes under the bare item ID.
+local function ReadAuction(i, maps, names, gear)
   local name, _, qty, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
   if not (itemID and qty and qty > 0 and buyout and buyout > 0) then return true end
   local link = C_AuctionHouse.GetReplicateItemLink(i)
@@ -531,7 +537,11 @@ local function ReadAuction(i, maps, names)
   local key = ns.PriceKey(link) or itemID
   local unit = math.ceil(buyout / qty)
   local map = maps[key]
-  if not map then map = {} maps[key] = map end
+  if not map then
+    map = {}
+    maps[key] = map
+    gear[key] = ns.IsGear(itemID) or nil
+  end
   map[unit] = (map[unit] or 0) + qty
   if name and name ~= "" and not names[key] then names[key] = name end
   return true
@@ -539,7 +549,7 @@ end
 
 -- Reads the auctions left waiting for their links once a second, then calls done. Gear still
 -- without a link after LINK_TRIES is left out of the scan.
-local function ReadWaiting(waiting, maps, names, done)
+local function ReadWaiting(waiting, maps, names, gear, done)
   if #waiting == 0 then return done() end
   local tries = 0
   local ticker
@@ -547,7 +557,7 @@ local function ReadWaiting(waiting, maps, names, done)
     if not ns.fullScanRunning then ticker:Cancel() return end
     local still = {}
     for _, i in ipairs(waiting) do
-      if not ReadAuction(i, maps, names) then still[#still + 1] = i end
+      if not ReadAuction(i, maps, names, gear) then still[#still + 1] = i end
     end
     waiting, tries = still, tries + 1
     Status(string.format("Full scan: waiting for %d auctions' item data", #waiting), 0.6)
@@ -562,7 +572,7 @@ function ns.OnReplicateReady()
   scanner:UnregisterEvent("REPLICATE_ITEM_LIST_UPDATE")
   if not ns.fullScanRunning then return end
   local count = C_AuctionHouse.GetNumReplicateItems() or 0
-  local maps, names, waiting = {}, {}, {}
+  local maps, names, gear, waiting = {}, {}, {}, {}
   local index = 0
   local STEP = 1000
   local stamp = time()
@@ -571,13 +581,13 @@ function ns.OnReplicateReady()
     if not ns.fullScanRunning then ticker:Cancel() return end
     local last = math.min(index + STEP, count)
     for i = index, last - 1 do
-      if not ReadAuction(i, maps, names) then waiting[#waiting + 1] = i end
+      if not ReadAuction(i, maps, names, gear) then waiting[#waiting + 1] = i end
     end
     index = last
     Status(string.format("Full scan: reading %d of %d auctions", index, count), 0.1 + 0.5 * index / math.max(1, count))
     if index >= count then
       ticker:Cancel()
-      ReadWaiting(waiting, maps, names, function() Finalize(maps, names, stamp) end)
+      ReadWaiting(waiting, maps, names, gear, function() Finalize(maps, names, gear, stamp) end)
     end
   end)
 end

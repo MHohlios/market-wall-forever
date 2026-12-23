@@ -498,6 +498,32 @@ function ns.Passing(list, passes)
   return out
 end
 
+-- The last full scan's lists never change once set, so what passes them is worked out again
+-- only when a list is replaced or one of the settings its test reads changes
+local passingCache = setmetatable({}, { __mode = "k" })   -- [list] = { passes =, settings =, entries = }
+
+local function CachedPassing(list, passes, settings)
+  local values = {}
+  for i, key in ipairs(settings) do values[i] = tostring(ns.Cfg(key)) end
+  values = table.concat(values, " ")
+  local cached = passingCache[list]
+  if not (cached and cached.passes == passes and cached.settings == values) then
+    cached = { passes = passes, settings = values, entries = ns.Passing(list, passes) }
+    passingCache[list] = cached
+  end
+  return cached.entries
+end
+
+-- The snipes and dips the lists show: the last full scan's candidates that pass the thresholds
+-- as they are now, in its order. Shared: callers read them, never change them.
+function ns.PassingSnipes()
+  return CachedPassing(ns.snipes, ns.PassesSnipe, { "minSupply", "minSnipeProfit", "minSnipeDiscount" })
+end
+
+function ns.PassingDips()
+  return CachedPassing(ns.dips, ns.PassesDip, { "minSupply", "dipPct" })
+end
+
 -- Status for a watched item: "buy", "sell", "normal" or "nodata"
 function ns.WatchStatus(id)
   local entry = ns.R().watch[id]
