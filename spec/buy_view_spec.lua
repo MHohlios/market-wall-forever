@@ -71,9 +71,19 @@ describe("the Buy tab", function()
   describe("Buy N at most X each", function()
     local ladder = Ladder({ { 36, 4 }, { 38, 60 }, { 40, 120 }, { 42, 400 } })
 
-    it("defaults N to every unit at or under max and highlights those levels", function()
+    it("defaults N to 1 and highlights only the cheapest level", function()
       local plan = V.Plan(ladder, 40)
-      assert.same({ 184, 184, 4 * 36 + 60 * 38 + 120 * 40, 3 }, { plan.n, plan.units, plan.cost, plan.levels })
+      assert.same({ 1, 1, 36, 1 }, { plan.n, plan.units, plan.cost, plan.levels })
+    end)
+
+    it("defaults N to 0 when nothing is listed at or under max", function()
+      local plan = V.Plan(ladder, 30)
+      assert.same({ 0, 0, 0 }, { plan.n, plan.units, plan.levels })
+    end)
+
+    it("reads one unit in the singular", function()
+      local held = { ladder = ladder, kind = "commodity" }
+      assert.equal("→ 1 unit, total 36c, average 36c", addon.Plain(V.PlanText(V.Plan(ladder, 40), held)))
     end)
 
     it("buys a typed N from the cheapest levels, highlighting only the levels it reaches", function()

@@ -141,7 +141,7 @@ function View.DefaultMax(key, held)
 end
 
 -- What Buy N at most max each buys from a ladder. n: typed, never more than are listed, else
--- every unit at or under max; without listings or a max, as typed or 0. units and cost: the
+-- 1 (0 when nothing is at or under max); without listings or a max, as typed or 0. units and cost: the
 -- cheapest n units at or under max. levels: how many of the cheapest price levels that takes,
 -- the rows to highlight.
 function View.Plan(ladder, max, typed)
@@ -150,7 +150,7 @@ function View.Plan(ladder, max, typed)
   local listed = 0
   for _, tier in ipairs(ladder) do listed = listed + tier.q end
   -- prices are whole copper, so under max + 1 is at most max
-  plan.n = typed and math.min(typed, listed) or (W.UnitsUnder(ladder, max + 1))
+  plan.n = typed and math.min(typed, listed) or math.min(1, (W.UnitsUnder(ladder, max + 1)))
   plan.units, plan.cost = W.UnitsUnder(ladder, max + 1, plan.n)
   local taken = 0
   for i, tier in ipairs(ladder) do
@@ -476,8 +476,8 @@ function View.PlanText(plan, held)
     local price = auction and auction.price or held.ladder[1].p
     return GREY .. "→ 1 auction a press, " .. ns.COLOR.VALUE .. ns.Money(price) .. "|r"
   end
-  return GREY .. string.format("→ %d units, total %s|r%s, average %s|r", plan.units,
-    ns.COLOR.VALUE .. ns.Money(plan.cost), GREY, ns.Money(plan.cost / plan.units))
+  return GREY .. string.format("→ %d %s, total %s|r%s, average %s|r", plan.units,
+    plan.units == 1 and "unit" or "units", ns.COLOR.VALUE .. ns.Money(plan.cost), GREY, ns.Money(plan.cost / plan.units))
 end
 
 -- The listings and the Buy block, which follow N and Max each as they are typed
