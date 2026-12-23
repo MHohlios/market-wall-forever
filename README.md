@@ -86,6 +86,11 @@ Every item a scan or search finds listed gets a day in its price history, howeve
 are up, so rare gear gets a rough price too. An unwatched item's days older than 30 fold
 into weekly points, kept for a year; a watched item keeps a year of days.
 
+The saved file keeps each item's newest day as it is and packs its earlier days into one line
+of text, so it loads quickly and takes little memory. History saved by older versions is packed
+once, at the first load; older versions can't read packed history, so keep a copy of
+`MarketWall.lua` before going back to one.
+
 At the neutral auction house (Gadgetzan, Booty Bay, Everlook) MarketWall saves nothing and
 its scan, search, buy and post buttons are off; **Blizzard AH** switches to the game's own
 auction house window, which works as usual.

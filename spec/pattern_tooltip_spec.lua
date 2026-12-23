@@ -19,7 +19,7 @@ describe("pattern tooltip", function()
 
   -- A wall seen today with units listed, supplied unless told otherwise
   local function Wall(id, wall, units, thin)
-    ns.R().days[id] = { [ns.Today()] = { wall, wall, wall, units or 50, wall } }
+    ns.StoreDays(id, { [ns.Today()] = { wall, wall, wall, units or 50, wall } })
     ns.R().supplied[id] = not thin
   end
 

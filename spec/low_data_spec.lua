@@ -13,7 +13,7 @@ describe("data from an item's first scan", function()
     local walls = { ... }
     local days = {}
     for i, wall in ipairs(walls) do days[ns.Today() - (#walls - i)] = { wall } end
-    ns.R().days[ID] = days
+    ns.StoreDays(ID, days)
   end
 
   local function TooltipLines()
@@ -89,7 +89,7 @@ describe("data from an item's first scan", function()
       SeedWalls(1000)
       local days = {}
       for ago = 0, 4 do days[ns.Today() - ago] = { 1000 } end
-      ns.R().days[SEASONED] = days
+      ns.StoreDays(SEASONED, days)
     end)
 
     local function ByID(rows)
@@ -159,7 +159,7 @@ describe("data from an item's first scan", function()
   end)
 
   it("counts past days without a scan today", function()
-    ns.R().days[ID] = { [ns.Today() - 2] = { 1000 }, [ns.Today() - 1] = { 1000 } }
+    ns.StoreDays(ID, { [ns.Today() - 2] = { 1000 }, [ns.Today() - 1] = { 1000 } })
     assert.equal(2, ns.DaysOfData(ID))
   end)
 

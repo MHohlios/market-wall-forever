@@ -195,7 +195,7 @@ describe("the Shopping tab", function()
   it("keeps a default Max each following the wall when its box is only clicked into", function()
     local page, row = EditPage()
     Restock(1, 5, nil, 1)
-    ns.R().days[1] = { [ns.Today()] = { 1000 } }
+    ns.StoreDays(1, { [ns.Today()] = { 1000 } })
     page:Refresh()
     row.max.focus = true
     Leave(row.max)

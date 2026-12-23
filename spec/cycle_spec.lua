@@ -81,7 +81,7 @@ describe("ns.Cycle", function()
     local today = loaded.Today()
     local days = {}
     for i = 0, 2 do days[today - i] = { 1000, 1000, 1000, 10, 1000, { [1] = 1000, [4] = 1100 } } end
-    loaded.R().days[777] = days
+    loaded.StoreDays(777, days)
     local cycle = loaded.Cycle(777)
     assert.equal(3, cycle.parts[4].n)
     assert.near(1100 / 1050, cycle.parts[4].r, 0.001)   -- against the day's median, 1050

@@ -54,7 +54,7 @@ local DEEP_UNITS, DEEP_DAYS, WINDOW_DAYS = 40, 5, 7
 local D_UNITS = 4   -- in a daily record, see Data.lua
 
 -- How easy a product is to sell, from its listings: the auction house reports no sales. days is
--- the product's daily records (r.days[id]), today the current day, supplied whether its latest
+-- the product's daily records (ns.Days), today the current day, supplied whether its latest
 -- listings had real supply (the rule Outlet uses for thin markets). Returns { level, units on the
 -- latest recorded day, recent = days with a record in the last 7 }.
 function Crafting.Market(days, today, supplied)

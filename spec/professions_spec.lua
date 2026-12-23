@@ -335,8 +335,8 @@ describe("Professions", function()
       Stub("C_Item", {})
       fire("TRADE_SKILL_SHOW")
       local r = ns.R()
-      r.days[SILK] = { [ns.Today()] = { 150, 150, 150, 100, 140 } }
-      r.days[BOLT] = { [ns.Today()] = { 1000, 1000, 1000, 50, 900 } }
+      ns.StoreDays(SILK, { [ns.Today()] = { 150, 150, 150, 100, 140 } })
+      ns.StoreDays(BOLT, { [ns.Today()] = { 1000, 1000, 1000, 50, 900 } })
       r.supplied[BOLT] = true
       local guide = ns.Professions.Guide("Tailoring")
       local top = guide[1]

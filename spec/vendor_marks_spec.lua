@@ -61,8 +61,8 @@ describe("VendorMarks", function()
     finally(function() _G.Baganator, _G.C_Item = nil, nil end)
     ns, fire = addon.Load()
     fire("ADDON_LOADED", addon.ADDON)
-    ns.R().days[1] = { [ns.Today()] = { 100 } }
-    ns.R().days[2] = { [ns.Today()] = { 100 } }
+    ns.StoreDays(1, { [ns.Today()] = { 100 } })
+    ns.StoreDays(2, { [ns.Today()] = { 100 } })
     fire("MERCHANT_SHOW")
     ns.Shopping.SetRule(1, 9, false)   -- 4 in bags and 5 in the bank: all kept
     assert.is_false(isMarked(nil, { itemID = 1 }))

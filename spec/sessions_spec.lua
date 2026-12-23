@@ -569,7 +569,7 @@ describe("Sessions and opened containers", function()
       if id == CLAM then return "Clam", "link", 1, 1, 1, "", "", 1, "", 0, 5, 15 end
     end }
     fire("ADDON_LOADED", addon.ADDON)
-    ns.R().days[PEARL] = { [ns.Today()] = { 1000 } }
+    ns.StoreDays(PEARL, { [ns.Today()] = { 1000 } })
     ns.R().supplied[PEARL] = true
     MarketWallDB.containers[CLAM] = { opens = 1, coin = 0, drops = { [PEARL] = 1 } }
 

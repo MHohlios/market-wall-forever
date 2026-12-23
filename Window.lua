@@ -53,7 +53,7 @@ local counted = {}
 local function PriceCount(r)
   if counted.r ~= r or counted.at ~= r.lastFull then
     local n = 0
-    for _ in pairs(r.days) do n = n + 1 end
+    for _ in pairs(r.newest) do n = n + 1 end
     counted = { r = r, at = r.lastFull, n = n }
   end
   return counted.n
