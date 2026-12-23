@@ -84,6 +84,23 @@ describe("a live search", function()
     assert.truthy(printed[#printed]:find("Timing: watchlist scan finished in 1.0 ms, %-?%d+ KB, next frame after 2.0 ms"))
   end)
 
+  -- the game's own buy frame goes by the item key: a commodity buys N in one purchase
+  it("buys N of what the item key calls a commodity in one purchase, though an item search answered", function()
+    _G.C_AuctionHouse.GetItemKeyInfo = function() return { isCommodity = true } end
+    rows[2589] = {
+      { auctionID = 1, buyoutAmount = 30, quantity = 4 },
+      { auctionID = 2, buyoutAmount = 32, quantity = 20 },
+    }
+    Search(2589)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2589 })
+    assert.equal("commodity", ns.ladders[2589].kind)
+    local started = {}
+    _G.C_AuctionHouse.StartCommoditiesPurchase = function(id, qty) started[#started + 1] = { id, qty } end
+    _G.GetMoney = function() return 100000 end
+    ns.BuyUnder(2589, 40, 10)
+    assert.same({ { 2589, 10 } }, started)
+  end)
+
   it("ignores another item's results arriving while an item is searched", function()
     rows[1] = { { auctionID = 1, buyoutAmount = 157, quantity = 39 } }
     rows[2] = { { unitPrice = 30, quantity = 3 } }

@@ -321,7 +321,14 @@ scanner:SetScript("OnEvent", function(_, event, arg1)
       C_AuctionHouse.RequestMoreItemSearchResults(arg1)
     else
       local map, auctions = ReadItems(arg1, a.id)
-      CompleteItem(map, "item", auctions)
+      -- the game sells what its item key calls a commodity by quantity in one purchase, as its
+      -- own buy frame does, whichever search event answered
+      local info = C_AuctionHouse.GetItemKeyInfo(a.key)
+      if info and info.isCommodity then
+        CompleteItem(map, "commodity")
+      else
+        CompleteItem(map, "item", auctions)
+      end
     end
   end
 end)
