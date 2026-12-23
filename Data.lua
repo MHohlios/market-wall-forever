@@ -71,9 +71,31 @@ local function TodayWall(id)
   return today and today[D_WALL]
 end
 
--- Stats over past days; on an item's first day, over today's wall (see W.Stats)
+-- StatsFor by an item's daily records: { today =, baselineDays =, todayWall =, stats = }. Past
+-- days only change when expired or repaired (DaysChanged), so a scan recording today keeps them;
+-- an item with no past days is priced at today's wall, so its stats follow that wall.
+local statsCache = setmetatable({}, { __mode = "k" })
+
+local function DaysChanged(id)
+  local days = ns.R().days[id]
+  if days then statsCache[days] = nil end
+  cycleCache[id] = nil
+end
+
+-- Stats over past days; on an item's first day, over today's wall (see W.Stats). Shared: read only.
 function ns.StatsFor(id)
-  return W.Stats(ns.DayWalls(id), TodayWall(id))
+  local days = ns.R().days[id]
+  if not days then return W.Stats({}) end
+  local today, baselineDays, todayWall = ns.Today(), ns.Cfg("baselineDays"), TodayWall(id)
+  local cached = statsCache[days]
+  local fresh = cached and cached.today == today and cached.baselineDays == baselineDays
+    and (cached.todayWall == todayWall or (cached.stats.n > 0 and not cached.stats.firstScan))
+  if not fresh then
+    cached = { today = today, baselineDays = baselineDays, todayWall = todayWall,
+      stats = W.Stats(ns.DayWalls(id), todayWall) }
+    statsCache[days] = cached
+  end
+  return cached.stats
 end
 
 -- Days of data behind an item's numbers: past days in the baseline window, as ns.DayWalls
@@ -259,6 +281,7 @@ function ns.FoldWeeks(id, cutoff)
     if day < limit then anyExpired = true break end
   end
   if not anyExpired then return end
+  DaysChanged(id)
 
   local expired = {}   -- [week start] = daily records
   for day, d in pairs(days) do
@@ -319,10 +342,14 @@ function ns.Record(id, ladder, total, t)
   if not parts then parts = {} d[D_PARTS] = parts end
   parts[PartOf(t)] = wall
   cycleCache[id] = nil
+  if today ~= ns.Today() then DaysChanged(id) end   -- recorded for another day than today
   if watched then
     local cutoff = today - 365
     for day in pairs(days) do
-      if day < cutoff then days[day] = nil end
+      if day < cutoff then
+        days[day] = nil
+        DaysChanged(id)
+      end
     end
   else
     ns.FoldWeeks(id, today - ns.Cfg("retainDays"))
@@ -415,7 +442,7 @@ function ns.RepairDividedWalls()
           RepairDay(days[day], snaps, day, under)
           repaired = repaired + 1
         end
-        cycleCache[id] = nil
+        DaysChanged(id)
         items = items + 1
       end
     end
