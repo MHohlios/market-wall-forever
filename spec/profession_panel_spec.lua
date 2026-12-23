@@ -196,6 +196,40 @@ describe("the profession window", function()
     assert.same({ "+15s 80c", "no data" }, Profits())
   end)
 
+  describe("docked beside the window", function()
+    -- Hooks the window, and returns the panel's anchors to it: point = { relativePoint, x, y }
+    local function Hooked(tab)
+      local anchors = {}
+      local create = _G.CreateFrame
+      _G.CreateFrame = function(kind, name, parent, ...)
+        local frame = create(kind, name, parent, ...)
+        if parent == page then
+          local setPoint = frame.SetPoint
+          frame.SetPoint = function(self, point, relative, relativePoint, x, y)
+            if relative == _G.ProfessionsFrame then anchors[point] = { relativePoint, x, y } end
+            return setPoint(self, point, relative, relativePoint, x, y)
+          end
+        end
+        return frame
+      end
+      _G.ProfessionsFrame.ProfessionsOverviewTab = tab
+      fire("ADDON_LOADED", "Blizzard_Professions")
+      return anchors
+    end
+
+    it("starts past the profession-switch tabs on the window's right edge", function()
+      local anchors = Hooked({ GetWidth = function() return 43 end })
+      assert.same({ "TOPRIGHT", 43, 0 }, anchors.TOPLEFT)
+      assert.same({ "BOTTOMRIGHT", 43, 0 }, anchors.BOTTOMLEFT)
+    end)
+
+    it("stays flush against the window when it has no tabs", function()
+      local anchors = Hooked(nil)
+      assert.same({ "TOPRIGHT", 0, 0 }, anchors.TOPLEFT)
+      assert.same({ "BOTTOMRIGHT", 0, 0 }, anchors.BOTTOMLEFT)
+    end)
+  end)
+
   it("shows nothing, and raises no error, when the window is missing or another shape", function()
     _G.ProfessionsFrame = nil
     assert.has_no.errors(function() fire("ADDON_LOADED", "Blizzard_Professions") end)
