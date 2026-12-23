@@ -698,6 +698,7 @@ local function CreateList(parent, rows)
         local row = self.rows[i]
         if not row.cells[c] then row.cells[c] = MakeText(row, "GameFontHighlightSmall") end
         local cell = row.cells[c]
+        cell.shownText = false   -- a new width or font fits its text again
         if col then
           cell:ClearAllPoints()
           cell:SetPoint("LEFT", row, "LEFT", cellX, 0)
@@ -745,6 +746,13 @@ local function CreateList(parent, rows)
     self:Refresh()
   end
 
+  -- The game lays text out again on every SetText, so a redraw sets only the cells that changed
+  local function ShowCell(cell, text, suffix)
+    if cell.shownText == text and cell.shownSuffix == (suffix or false) then return end
+    cell.shownText, cell.shownSuffix = text, suffix or false
+    if suffix then FitText(cell, text, suffix) else cell:SetText(text) end
+  end
+
   function list:Refresh()
     local data = self.data
     for i = 1, size do
@@ -753,12 +761,14 @@ local function CreateList(parent, rows)
       row.entry = entry
       if entry then
         for c = 1, #self.columns do
-          local suffix = entry.suffixes and entry.suffixes[c]
-          local text = entry.cells[c]
-          text = ColumnColor(self.columns[c], CellText(self.columns[c], text))
-          if suffix then FitText(row.cells[c], text, suffix) else row.cells[c]:SetText(text) end
+          local text = ColumnColor(self.columns[c], CellText(self.columns[c], entry.cells[c]))
+          ShowCell(row.cells[c], text, entry.suffixes and entry.suffixes[c])
         end
-        row.icon:SetTexture(entry.id and ns.Icon(entry.id) or nil)
+        local icon = entry.id and ns.Icon(entry.id) or false
+        if row.shownIcon ~= icon then
+          row.shownIcon = icon
+          row.icon:SetTexture(icon or nil)
+        end
         row:SetAlpha(entry.dim and 0.45 or 1)
         row.bar:SetShown(entry.bar ~= nil)
         if entry.bar then row.bar:SetWidth(math.max(1, entry.bar * self:GetWidth())) end
