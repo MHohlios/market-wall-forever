@@ -1686,23 +1686,42 @@ local function ShowPage(view)
   ns.RefreshUI()
 end
 
--- /mw timing (MarketWallDB.timing): each page switch prints its time in chat, and so does any
--- other redraw slower than this, to tell in the game which pages cost frames
+-- /mw timing (MarketWallDB.timing): each page switch and scan finish prints in chat its time, the
+-- KB of Lua memory it took, and how long until the next frame began, which adds the game's
+-- drawing and any garbage collection it set off. So does any other redraw slower than this.
 local SLOW_REDRAW_MS = 10
-local switching = false   -- a switch prints its own time, redraws and the window's OnShow included
+local timing = false   -- an action prints its own line, its redraws and the window's OnShow included
+local timed = {}   -- lines waiting for the next frame: { label =, ms =, kb =, start = }
+ui.timingFrame = CreateFrame("Frame")
 
-local function TimingLine(action, view, ms)
-  return string.format("Timing: %s page %s in %.1f ms", view, action, ms)
+local function PrintTimed(frame)
+  frame:SetScript("OnUpdate", nil)
+  local now = debugprofilestop()
+  for _, t in ipairs(timed) do
+    ns.Print(string.format("Timing: %s in %.1f ms, %d KB, next frame after %.1f ms",
+      t.label, t.ms, t.kb, now - t.start))
+  end
+  timed = {}
+end
+
+-- Runs fn(...) and, while timing is on, prints its line on the next frame when it takes over
+-- slowerThan ms
+function ns.Timed(label, slowerThan, fn, ...)
+  if not MarketWallDB.timing or timing then return fn(...) end
+  local start, kb = debugprofilestop(), collectgarbage("count")
+  timing = true
+  local ok, err = pcall(fn, ...)
+  timing = false   -- even after an error, or timing would go silent
+  if not ok then error(err, 0) end
+  local ms = debugprofilestop() - start
+  if ms <= slowerThan then return end
+  timed[#timed + 1] = { label = label, ms = ms, kb = collectgarbage("count") - kb, start = start }
+  ui.timingFrame:SetScript("OnUpdate", PrintTimed)
 end
 
 function ui.Show(view)
-  if not MarketWallDB.timing or switching then return ShowPage(view) end
-  local start = debugprofilestop()
-  switching = true
-  local ok, err = pcall(ShowPage, view)
-  switching = false   -- even after an error, or timing would go silent
-  if not ok then error(err, 0) end
-  if ui.frame and ui.frame:IsShown() then ns.Print(TimingLine("shown", view, debugprofilestop() - start)) end
+  if not (ui.frame and ui.frame:IsShown()) then return ShowPage(view) end
+  ns.Timed(view .. " page shown", 0, ShowPage, view)
 end
 
 -- An empty list's message: a white headline, then grey detail under it
@@ -1844,11 +1863,7 @@ end
 function ns.RefreshUI()
   ns.RefreshSearch()   -- the search window stands apart from the auction house
   if not ui.frame or not ui.frame:IsShown() then return end
-  if not MarketWallDB.timing or switching then return Redraw() end
-  local start = debugprofilestop()
-  Redraw()
-  local ms = debugprofilestop() - start
-  if ms > SLOW_REDRAW_MS then ns.Print(TimingLine("redrawn", ui.view, ms)) end
+  ns.Timed(ui.view .. " page redrawn", SLOW_REDRAW_MS, Redraw)
 end
 
 -- The idle status line: "Full scan just now · Watchlist scan never · 105 snipes", grey with

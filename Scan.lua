@@ -54,7 +54,7 @@ end
 local function NextItem()
   local id = table.remove(state.queue, 1)
   if not id then
-    FinishWatchScan(false)
+    ns.Timed("watchlist scan finished", 0, FinishWatchScan, false)
     return
   end
   state.active = {
@@ -457,6 +457,28 @@ local function Finalize(maps, names, gear, stamp)
   local minSupply = ns.Cfg("minSupply")
   local index = 1
   local STEP = 200
+  local function Publish()
+    ns.ClearStaleBait(stamp)
+    ns.snipes, ns.dips = snipes, dips
+    -- gear still loading now waits to join the list shown, so its deals are sorted here
+    table.sort(pricing.deals, function(a, b) return a.profit > b.profit end)
+    ns.disenchants, loadingGear, pricing = pricing.deals, pricing.waiting, nil
+    ListenForGear()
+    -- deposits that changed while the deals were priced reprice them when next shown
+    scannedGear, dealsStale = gearPrices, depositChanges ~= changesBefore
+    ns.lastFullScan = stamp
+    r.lastFull = stamp
+    r.supplied = supplied
+    ns.Mobs.Invalidate()
+    ns.fullScanRunning = false
+    local shownSnipes, shownDips = #ns.PassingSnipes(), #ns.PassingDips()
+    Status(string.format("Full scan complete: %d items, %d snipes, %d dips", #ids, shownSnipes, shownDips))
+    ns.Print(string.format("Full scan complete: %d items recorded, %d snipes, %d dips.", #ids, shownSnipes, shownDips))
+    if shownSnipes > 0 and ns.Cfg("sound") and PlaySound then
+      PlaySound((SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960, "Master")
+    end
+    if ns.RefreshUI then ns.RefreshUI() end
+  end
   local ticker, sorted
   ticker = C_Timer.NewTicker(0, function()
     -- after the last batch, one frame sorts the lists and the next sets them
@@ -468,26 +490,7 @@ local function Finalize(maps, names, gear, stamp)
     end
     if index > #ids then
       ticker:Cancel()
-      ns.ClearStaleBait(stamp)
-      ns.snipes, ns.dips = snipes, dips
-      -- gear still loading now waits to join the list shown, so its deals are sorted here
-      table.sort(pricing.deals, function(a, b) return a.profit > b.profit end)
-      ns.disenchants, loadingGear, pricing = pricing.deals, pricing.waiting, nil
-      ListenForGear()
-      -- deposits that changed while the deals were priced reprice them when next shown
-      scannedGear, dealsStale = gearPrices, depositChanges ~= changesBefore
-      ns.lastFullScan = stamp
-      r.lastFull = stamp
-      r.supplied = supplied
-      ns.Mobs.Invalidate()
-      ns.fullScanRunning = false
-      local shownSnipes, shownDips = #ns.PassingSnipes(), #ns.PassingDips()
-      Status(string.format("Full scan complete: %d items, %d snipes, %d dips", #ids, shownSnipes, shownDips))
-      ns.Print(string.format("Full scan complete: %d items recorded, %d snipes, %d dips.", #ids, shownSnipes, shownDips))
-      if shownSnipes > 0 and ns.Cfg("sound") and PlaySound then
-        PlaySound((SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960, "Master")
-      end
-      if ns.RefreshUI then ns.RefreshUI() end
+      ns.Timed("full scan finished", 0, Publish)
       return
     end
     local last = math.min(index + STEP - 1, #ids)
