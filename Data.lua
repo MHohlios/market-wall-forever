@@ -108,21 +108,49 @@ local function Store(history, newest, key, days)
   newest[key] = CopyRecord(days[last], last)
 end
 
+local function NumberOrNil(value)
+  return value == nil or type(value) == "number"
+end
+
+-- Whether an old-format record holds numbers where its prices and units go, so it packs and
+-- reads back as it was
+local function Packable(day, d)
+  if type(day) ~= "number" or type(d) ~= "table" or type(d[D_WALL]) ~= "number" then return false end
+  for field = D_LOW, D_MIN do
+    if not NumberOrNil(d[field]) then return false end
+  end
+  local parts = d[D_PARTS]
+  if parts == nil then return true end
+  if type(parts) ~= "table" then return false end
+  for part = 1, 4 do
+    if not NumberOrNil(parts[part]) then return false end
+  end
+  return true
+end
+
 -- Moves a realm bucket's daily records from the old format, a table per day in r.days, into
 -- r.history and r.newest, merged with any already there: a day in both keeps the r.days record.
--- The bucket switches in one step once every item is packed, so an error part-way leaves it
--- as it was, to be packed again at the next load.
+-- A record that can't be packed, which no reader could use either, stays in r.days, so it is
+-- never lost and never replaces a packed day. The bucket switches in one step, so an error
+-- part-way leaves it as it was, to be packed again at the next load.
 function ns.PackRealmDays(r)
   if not r.days then return end
-  local history, newest = {}, {}
+  local history, newest, unpackable = {}, {}, {}
   for key, text in pairs(r.history or {}) do history[key] = text end
   for key, record in pairs(r.newest or {}) do newest[key] = record end
   for key, days in pairs(r.days) do
-    local merged = Unpack(history[key], newest[key]) or {}
-    for day, d in pairs(days) do merged[day] = d end
-    Store(history, newest, key, merged)
+    if type(days) == "table" then
+      local merged, kept = Unpack(history[key], newest[key]) or {}, {}
+      for day, d in pairs(days) do
+        if Packable(day, d) then merged[day] = d else kept[day] = d end
+      end
+      Store(history, newest, key, merged)
+      if next(kept) then unpackable[key] = kept end
+    else
+      unpackable[key] = days
+    end
   end
-  r.history, r.newest, r.days = history, newest, nil
+  r.history, r.newest, r.days = history, newest, next(unpackable) and unpackable or nil
 end
 
 -- StatsFor by item: { history =, newest =, today =, baselineDays =, todayWall =, pastDays =, stats = }.

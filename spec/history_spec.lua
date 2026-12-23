@@ -177,26 +177,43 @@ describe("saved daily records", function()
       assert.is_nil(bucket.days)
     end)
 
-    it("keeps a bucket an error stops as it was, loads on, and packs it once it can", function()
+    it("packs the rest of a bucket around a record it can't read, which it keeps aside", function()
       local broken = Copy(OLD)
       broken[20799] = { 500, "not a price" }
-      local saved = { realms = { r = { days = { [7] = Copy(OLD), [8] = broken } }, other = { days = { [7] = Copy(OLD) } } } }
+      Load({ realms = { r = { days = { [7] = Copy(OLD), [8] = broken, [9] = "not days" } } } })
+      local bucket = MarketWallDB.realms.r
+      assert.same(OLD, Days(bucket, 7))
+      assert.same(OLD, Days(bucket, 8))
+      assert.same({ [8] = { [20799] = { 500, "not a price" } }, [9] = "not days" }, bucket.days)
+      assert.equal(2, MarketWallDB.version)
+
+      -- a wall saved later into the packed records is kept by the next load
+      ns.realmData = bucket
+      local days = ns.Days(8)
+      days[20801] = { 300 }
+      ns.StoreDays(8, days)
+      ns.realmData = nil
+      Load(MarketWallDB)
+      bucket = MarketWallDB.realms.r
+      ns.realmData = bucket
+      assert.same({ 300, 20801 }, { ns.LatestWall(8) })
+      assert.equal(500, ns.Days(8)[20800][1])
+      ns.realmData = nil
+      assert.same({ [8] = { [20799] = { 500, "not a price" } }, [9] = "not days" }, bucket.days)
+    end)
+
+    it("keeps a bucket an error stops as it was, and loads on", function()
+      local saved = { realms = { r = { days = { [7] = Copy(OLD) }, newest = { [7] = "not a record" } },
+        other = { days = { [7] = Copy(OLD) } } } }
       Load(saved)
       local bucket = MarketWallDB.realms.r
-      assert.same({ [7] = OLD, [8] = broken }, bucket.days)
+      assert.same({ [7] = OLD }, bucket.days)
+      assert.same({ [7] = "not a record" }, bucket.newest)
       assert.is_nil(bucket.history)
-      assert.is_nil(bucket.newest)
       assert.is_nil(MarketWallDB.realms.other.days)   -- other buckets still pack
       assert.equal(1, MarketWallDB.version)
       assert.truthy(printed[1]:find("Couldn't pack the price history of r", 1, true))
       assert.same({}, MarketWallDB.mobs)   -- the rest of the load went on
-
-      broken[20799] = nil
-      bucket.days[8] = broken
-      Load(MarketWallDB)
-      assert.is_nil(MarketWallDB.realms.r.days)
-      assert.same(OLD, Days(MarketWallDB.realms.r, 8))
-      assert.equal(2, MarketWallDB.version)
     end)
   end)
 end)
