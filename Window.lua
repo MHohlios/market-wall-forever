@@ -142,6 +142,7 @@ local function HookGameWindow()
   local game = AuctionHouseFrame
   if hooked or not game then return end
   hooked = true
+  AddSwitchButton(game)   -- first, so nothing below can keep it from showing
   if game.HookScript then
     game:HookScript("OnShow", function()
       if MarketWallDB.ahWindow ~= GAME then Park() end
@@ -158,7 +159,6 @@ local function HookGameWindow()
       ns.ShowSell(link and ns.PriceKey(link) or C_Item.GetItemID(location))
     end)
   end
-  AddSwitchButton(game)
 end
 
 -- The game's window loads with the first auction house of a session, maybe after the event:
