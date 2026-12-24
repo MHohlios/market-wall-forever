@@ -133,15 +133,31 @@ describe("a live search", function()
       assert.same({ { id = 1, price = 8890, qty = 276 } }, ns.ladders[20750].auctions)
     end)
 
-    it("takes it for gear when the info never comes", function()
+    it("buys nothing when the info never comes, and searches again, then buys by what it says", function()
       local scanner   -- the one frame waiting for key info
       for _, frame in ipairs(frames) do
         if frame.events.ITEM_KEY_ITEM_INFO_RECEIVED then scanner = frame end
       end
       _G.GetTime = function() return 9 end
       scanner.scripts.OnUpdate()
-      assert.equal("item", ns.ladders[20750].kind)
+      assert.equal("unknown", ns.ladders[20750].kind)
+      assert.same({ { p = 8890, q = 276 } }, ns.ladders[20750].ladder)
       assert.is_false(ns.scanState.running)
+      keyInfo = { isCommodity = true }   -- arrives after the search gave up on it
+      fire("ITEM_KEY_ITEM_INFO_RECEIVED", 20750)
+      local bids, started = {}, {}
+      _G.C_AuctionHouse.PlaceBid = function(id) bids[#bids + 1] = id end
+      _G.C_AuctionHouse.StartCommoditiesPurchase = function(id, qty) started[#started + 1] = { id, qty } end
+      _G.GetMoney = function() return 10 ^ 9 end
+      ns.BuyUnder(20750, 9000, 5)
+      assert.same({}, bids)
+      assert.matches("Listings are out of date", printed[#printed])
+      ns.scanState.active.phase = "wait"   -- the new search has gone out
+      fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 20750 })
+      assert.equal("commodity", ns.ladders[20750].kind)
+      ns.BuyUnder(20750, 9000, 5)
+      assert.same({ { 20750, 5 } }, started)
+      assert.same({}, bids)
     end)
   end)
 

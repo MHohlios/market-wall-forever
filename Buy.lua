@@ -297,7 +297,8 @@ function ns.BuyUnder(id, limit, maxUnits)
   if blocked then ns.Print(blocked) return end
   if pending then ns.Print("A purchase is already waiting for confirmation.") return end
   local held = ns.ladders[id]
-  if not held or held.kind == "scan" or time() - held.t > 120 then
+  -- "unknown": the game hadn't said whether it sells by quantity; a new search asks again
+  if not held or held.kind == "scan" or held.kind == "unknown" or time() - held.t > 120 then
     ns.Print("Listings are out of date. Rescanning, then press Buy again.")
     if not ns.scanState.running then ns.StartWatchScan({ id }) end
     return

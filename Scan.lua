@@ -131,11 +131,14 @@ end
 
 -- Records an item search's rows (a.map, a.auctions) as the kind its item key says. The game
 -- sells what its key calls a commodity by quantity in one purchase, as its own buy frame does,
--- whichever search event answered; a key whose info never came is taken for gear.
+-- whichever search event answered. A key whose info never came is "unknown": its prices count,
+-- and Buy searches again before buying.
 local function CompleteItems(a)
   scanner:UnregisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
   local info = C_AuctionHouse.GetItemKeyInfo(a.key)
-  if info and info.isCommodity then
+  if not info then
+    CompleteItem(a.map, "unknown")
+  elseif info.isCommodity then
     CompleteItem(a.map, "commodity")
   else
     CompleteItem(a.map, "item", a.auctions)
