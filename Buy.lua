@@ -14,6 +14,8 @@ local PURCHASE_EVENTS = {
 }
 -- a gear bid's answer, which the game's own buyout dialog waits for too
 local BID_EVENTS = { "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR" }
+-- seconds a gear bid waits for that answer before its purchase ends without it
+local BID_TIMEOUT = 10
 
 -- gear bids still unanswered when their purchase was ended, oldest first: { id, auction } each.
 -- A completion is still recorded, whenever it comes.
@@ -83,14 +85,15 @@ end
 function ns.CancelPurchase(note)
   local purchase = pending
   -- a gear bid already sent may still buy: it stays pending, so nothing else starts, and ends
-  -- once the game answers it. A second cancel, or the auction house closing, ends it now, and
-  -- the bid's completion is still recorded when it comes.
+  -- once the game answers it or the answer times out. A second cancel, or the auction house
+  -- closing, ends it now, and the bid's completion is still recorded when it comes.
   if purchase and purchase.kind == "item" and purchase.bidding and not purchase.cancelled and ns.ahOpen then
     purchase.cancelled = true
     dialog:Hide()
     return
   end
   if purchase and purchase.kind == "item" and purchase.bidding then
+    purchase.answerTimer:Cancel()
     late[#late + 1] = { id = purchase.id, auction = purchase.bidding }
   end
   local onEnd = pending and pending.onEnd
@@ -221,8 +224,8 @@ local BidOnNextAuction
 
 -- Gear buys one unit a Confirm click, since every bid needs its own click. One bid of an item
 -- row's price buys one of its units (Scan.lua's ReadItems), so the dialog bids on the cheapest
--- row under limit until its units are used up, then on the next. Each bid waits for the game's
--- answer, and only a completed one counts toward wanted. It ends when wanted are bought, none
+-- row under limit until its units are used up, then on the next. Each bid waits up to BID_TIMEOUT
+-- for the game's answer, and only a completed one counts toward wanted. It ends when wanted are bought, none
 -- is left under limit, the gold runs out or Cancel is clicked.
 local function ShowNextAuction()
   local purchase = pending
@@ -247,12 +250,25 @@ local function ShowNextAuction()
   d:Show()
 end
 
+-- A bid the game never answered: its purchase ends, so Buy works again, and the bid joins the
+-- late ones, still recorded if it completes
+local function EndUnanswered(purchase)
+  late[#late + 1] = { id = purchase.id, auction = purchase.bidding }
+  pending = nil
+  Unregister()
+  dialog:Hide()
+  ns.Print(string.format("The game didn't answer the bid on %s within %d seconds. It is still recorded if it goes through.",
+    ns.Name(purchase.id), BID_TIMEOUT))
+  EndAuctions(purchase, "the game didn't answer a bid")
+end
+
 function BidOnNextAuction()
   local purchase = pending
   if not purchase or purchase.kind ~= "item" or purchase.bidding then return end
   purchase.bidding = purchase.auctions[1]
   dialog.confirm:Disable()
   C_AuctionHouse.PlaceBid(purchase.bidding.id, purchase.bidding.price)
+  purchase.answerTimer = C_Timer.NewTimer(BID_TIMEOUT, function() EndUnanswered(purchase) end)
 end
 
 -- auctionID: the completed purchase's, which must be the bid's
@@ -260,6 +276,7 @@ function OnBidAnswer(event, auctionID)
   local purchase, auction = pending, pending.bidding
   if not auction or (event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and auctionID ~= auction.id) then return end
   purchase.bidding = nil
+  purchase.answerTimer:Cancel()
   if event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
     ns.AddPosition(purchase.id, 1, auction.price)
     purchase.bought, purchase.spent = purchase.bought + 1, purchase.spent + auction.price

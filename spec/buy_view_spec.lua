@@ -150,7 +150,7 @@ describe("the Buy tab", function()
   end)
 
   describe("Buy N of gear, one unit a Confirm click", function()
-    local frames, bids, rescans, money, confirm, dialogText
+    local frames, bids, rescans, money, confirm, dialogText, timers
 
     -- rows: { price, qty } per item search row, cheapest first, auction IDs 1, 2, ...
     local function Gear(rows)
@@ -188,9 +188,17 @@ describe("the Buy tab", function()
       fire("ADDON_LOADED", addon.ADDON)
       ns.Print = function(text) printed[#printed + 1] = text end
       ns.ahOpen = true
-      bids, rescans, money, confirm, dialogText = {}, 0, 10 ^ 9, nil, nil
+      bids, rescans, money, confirm, dialogText, timers = {}, 0, 10 ^ 9, nil, nil, {}
       _G.GetMoney = function() return money end
-      _G.C_Timer = { After = function() rescans = rescans + 1 end }
+      _G.C_Timer = {
+        After = function() rescans = rescans + 1 end,
+        -- timers[i]: { seconds, fire, cancelled }
+        NewTimer = function(seconds, fn)
+          local timer = { seconds, fn }
+          timers[#timers + 1] = timer
+          return { Cancel = function() timer[3] = true end }
+        end,
+      }
       _G.C_AuctionHouse = { PlaceBid = function(id, amount) bids[#bids + 1] = { id, amount } end }
     end)
 
@@ -373,6 +381,63 @@ describe("the Buy tab", function()
       assert.is_true(confirm.enabled)
       confirm.scripts.OnClick()
       assert.same({ { 8, 5 } }, confirmed)
+    end)
+
+    describe("a bid the game never answers", function()
+      -- the last bid's answer timer runs out
+      local function TimeOut()
+        local timer = timers[#timers]
+        assert.equal(10, timer[1])
+        timer[2]()
+      end
+
+      it("ends its purchase after 10 seconds, so Confirm and Buy work again", function()
+        Gear({ { 100, 1 }, { 110, 1 } })
+        Buy(200, 2)
+        Bought()
+        confirm.scripts.OnClick()
+        TimeOut()
+        assert.is_false(ns.HasPendingPurchase())
+        assert.is_true(confirm.enabled)
+        assert.matches("^The game didn't answer the bid on .* within 10 seconds%.", addon.Plain(printed[#printed - 1]))
+        assert.matches("^Bought 1 x .* for 1s%. Stopped: the game didn't answer a bid%.$", Last())
+        Gear({ { 120, 1 } })
+        ns.ladders[7].auctions[1].id = 3
+        Buy(200, 1)
+        assert.is_true(ns.HasPendingPurchase())
+        confirm.scripts.OnClick()
+        assert.same({ 3, 120 }, bids[#bids])
+      end)
+
+      it("still records the bid if it completes later", function()
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        TimeOut()
+        fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 1)
+        assert.same({ qty = 1, cost = 100 }, ns.R().pos[7])
+        assert.matches("^Bought 1 more x .* a bid sent before the purchase ended%.$", Last())
+      end)
+
+      it("ends a cancelled purchase still waiting on it", function()
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        ns.CancelPurchase()
+        assert.is_true(ns.HasPendingPurchase())
+        TimeOut()
+        assert.is_false(ns.HasPendingPurchase())
+      end)
+
+      it("is not timed out once answered, or once the auction house closes", function()
+        Gear({ { 100, 1 }, { 110, 1 } })
+        Buy(200, 2)
+        Bought()
+        assert.is_true(timers[1][3])
+        confirm.scripts.OnClick()
+        fire("AUCTION_HOUSE_CLOSED")
+        assert.is_true(timers[2][3])
+      end)
     end)
 
     it("prints nothing and rescans nothing when cancelled before a bid", function()
