@@ -140,8 +140,9 @@ gold **Buy all under** (your buy price).
 
 For what MarketWall doesn't do yet, such as your auctions and cancelling, **Blizzard AH** at
 the bottom of the rail switches to the game's window. Its
-**MarketWall** button, on the top bar, switches back. The auction house opens in whichever
-window you used last.
+**MarketWall** button, on the top bar left of the close button, switches back. If you don't
+see it, `/mw` with nothing after it, or a click on the **MW** minimap button, switches back
+while the auction house is open. The auction house opens in whichever window you used last.
 
 If a page feels slow, `/mw timing` prints in chat how long each page switch and scan finish
 takes, and any other redraw over 10 ms. Each line also gives the KB of memory it took and how
@@ -150,7 +151,8 @@ it set off. `/mw timing` again turns it off.
 
 ## Item search
 
-Click the **MW** button on the minimap's edge to open or close the search window. Drag
+Click the **MW** button on the minimap's edge to open or close the search window (at the
+auction house with the game's window showing, it switches back to MarketWall's). Drag
 the button to move it round the edge. `/mw minimap`, or **Minimap button** in Settings,
 hides or shows it; `/mw search` opens the window either way.
 

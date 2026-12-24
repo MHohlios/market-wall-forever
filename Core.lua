@@ -565,6 +565,7 @@ SlashCmdList["MARKETWALL"] = function(msg)
   msg = strtrim(msg or "")
   local cmd, rest = string.match(msg, "^(%S*)%s*(.-)$")
   cmd = string.lower(cmd or "")
+  if cmd == "" and ns.Window.SwitchBack() then return end
   if cmd == "add" then
     local id, err = ns.ResolveItem(rest)
     if id then ns.Watch(id) Print("Watching " .. ns.Name(id)) else Print(err or "Item not found.") end
@@ -620,6 +621,7 @@ SlashCmdList["MARKETWALL"] = function(msg)
     if id then ns.DebugSearch(id) else Print("Usage: /mw debug search <itemID>") end
   else
     Print("Open the auction house to use MarketWall's window. Commands:")
+    print("  /mw                               at the auction house, switch back from the game's window to MarketWall's")
     print("  /mw add <item link, id or name>   watch an item")
     print("  /mw remove <item>                 stop watching")
     print("  /mw scan                          scan the watchlist")

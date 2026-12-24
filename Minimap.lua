@@ -1,5 +1,6 @@
--- MarketWall: the MW button on the minimap's edge. Click opens the search window, right-click
--- the farm session menu; drag moves it.
+-- MarketWall: the MW button on the minimap's edge. Click opens the search window, or at the
+-- auction house switches back from the game's window to MarketWall's; right-click the farm
+-- session menu; drag moves it.
 local _, ns = ...
 
 local M = {}
@@ -86,7 +87,8 @@ function ns.InitMinimapButton()
 
   button:SetScript("OnClick", function(_, mouse)
     GameTooltip:Hide()
-    if mouse == "RightButton" then SessionMenu() else ns.ToggleSearch() end
+    if mouse == "RightButton" then SessionMenu()
+    elseif not ns.Window.SwitchBack() then ns.ToggleSearch() end
   end)
   button:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
