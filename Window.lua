@@ -106,12 +106,33 @@ function Win.ShowOurs()
   ShowWindow()
 end
 
+-- While the game's window is the one in use, goes back to ours and answers true: the way back
+-- for /mw and the minimap button, should the game's window show no MarketWall button.
+function Win.SwitchBack()
+  if not ns.ahOpen or ns.ui.frame:IsShown() then return false end
+  Win.ShowOurs()
+  return true
+end
+
 function Win.ShowGame()
   MarketWallDB.ahWindow = GAME
   handingOver = true
   ns.ui.frame:Hide()
   handingOver = false
   Unpark()
+end
+
+-- The title bar's strip left of the game window's close button is free: its title container
+-- spans the bar but draws only the centred title. The game puts the close button, title
+-- container and portrait at frame level 500 and up (PortraitFrameBaseTemplate and
+-- UIPanelCloseButtonNoScripts, Blizzard_SharedXML), so a default-level child sits under them.
+local function AddSwitchButton(game)
+  local button = CreateFrame("Button", "MarketWallSwitchButton", game, "UIPanelButtonTemplate")
+  button:SetSize(96, 20)
+  button:SetText("MarketWall")
+  button:SetFrameLevel(game.CloseButton:GetFrameLevel() + 1)
+  button:SetPoint("RIGHT", game.CloseButton, "LEFT", -4, 0)
+  button:SetScript("OnClick", Win.ShowOurs)
 end
 
 -- The game's window gets a MarketWall button to switch back, and is parked again whenever it
@@ -137,15 +158,7 @@ local function HookGameWindow()
       ns.ShowSell(link and ns.PriceKey(link) or C_Item.GetItemID(location))
     end)
   end
-  local button = CreateFrame("Button", "MarketWallSwitchButton", game, "UIPanelButtonTemplate")
-  button:SetSize(96, 20)
-  button:SetText("MarketWall")
-  if game.CloseButton then
-    button:SetPoint("RIGHT", game.CloseButton, "LEFT", -4, 0)
-  else
-    button:SetPoint("TOPRIGHT", -30, -2)
-  end
-  button:SetScript("OnClick", Win.ShowOurs)
+  AddSwitchButton(game)
 end
 
 -- The game's window loads with the first auction house of a session, maybe after the event:

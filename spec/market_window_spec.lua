@@ -23,7 +23,9 @@ end
 -- The game's auction house window: hiding it closes the auction house, as its OnHide does
 local function GameWindow()
   local game = Showable(nil, true)
-  game.scale, game.alpha, game.CloseButton = 1, 1, {}
+  game.scale, game.alpha = 1, 1
+  -- Its close button sits at frame level 510 (UIPanelCloseButtonNoScripts)
+  game.CloseButton = { GetFrameLevel = function() return 510 end }
   function game:GetScale() return self.scale end
   function game:SetScale(scale) self.scale = scale end
   function game:GetAlpha() return self.alpha end
@@ -39,7 +41,7 @@ local function GameWindow()
 end
 
 describe("MarketWall's auction house window", function()
-  local ns, fire, closes, game
+  local ns, fire, closes, game, named
 
   local function Window() return ns.ui.frame end
   local function GameVisible() return game:IsShown() and game.scale == 1 and game.alpha == 1 end
@@ -54,6 +56,7 @@ describe("MarketWall's auction house window", function()
     ns.MaybeAutoScan = function() end   -- not under test
     ns.StartWatchScan = function() end   -- an item page's live listings
     closes = 0
+    named = {}
     game = GameWindow()
     _G.AuctionHouseFrame = game
     _G.C_AuctionHouse = { CloseAuctionHouse = function()
@@ -67,6 +70,10 @@ describe("MarketWall's auction house window", function()
     local plainFrame = CreateFrame
     local function NewPageFrame(kind, name, ...)
       local frame = Showable(plainFrame(kind, name, ...), name == "MarketWallFrame")
+      if name then named[name] = frame end
+      frame.level = 1
+      function frame:SetFrameLevel(level) self.level = level end
+      function frame:GetFrameLevel() return self.level end
       for _, method in ipairs({ "CreateTexture", "CreateFontString" }) do
         frame[method] = function() return NewPageFrame() end
       end
@@ -231,6 +238,84 @@ describe("MarketWall's auction house window", function()
         waiting()
         assert.is_nil(later)
       end)
+    end)
+  end)
+
+  describe("switching back from the game's window", function()
+    local searched
+
+    -- The minimap button's left click, or its right click for a mouse button name given
+    local function ClickMinimapButton(mouse)
+      _G.Minimap = { GetWidth = function() return 140 end }
+      _G.GameTooltip = { Hide = function() end }
+      ns.InitMinimapButton()
+      local button = named.MarketWallMinimapButton
+      button.scripts.OnClick(button, mouse or "LeftButton")
+    end
+
+    before_each(function()
+      searched = 0
+      ns.ToggleSearch = function() searched = searched + 1 end
+      MarketWallDB.ahWindow = "blizzard"
+      OpenAuctionHouse()
+      assert.is_true(GameVisible())
+    end)
+
+    after_each(function() _G.Minimap, _G.GameTooltip = nil, nil end)
+
+    it("puts a MarketWall button on the game's window, above its close button", function()
+      local button = named.MarketWallSwitchButton
+      assert.is_true(button.level > game.CloseButton:GetFrameLevel())
+      assert.equal(game, button.parent)
+    end)
+
+    it("shows MarketWall's window, remembered, when its button is clicked", function()
+      local button = named.MarketWallSwitchButton
+      button.scripts.OnClick(button)
+      assert.is_true(Window():IsShown())
+      assert.is_false(GameVisible())
+      assert.is_nil(MarketWallDB.ahWindow)
+    end)
+
+    it("shows MarketWall's window, remembered, for /mw with nothing after it", function()
+      SlashCmdList.MARKETWALL("")
+      assert.is_true(Window():IsShown())
+      assert.is_false(GameVisible())
+      assert.is_nil(MarketWallDB.ahWindow)
+    end)
+
+    it("shows MarketWall's window, remembered, for a click on the minimap button", function()
+      ClickMinimapButton()
+      assert.is_true(Window():IsShown())
+      assert.is_false(GameVisible())
+      assert.is_nil(MarketWallDB.ahWindow)
+      assert.equal(0, searched)
+    end)
+
+    it("leaves /mw's help and the minimap button's search alone while MarketWall's window shows", function()
+      ns.Window.ShowOurs()
+      local printed, realPrint = {}, print
+      _G.print = function(text) printed[#printed + 1] = text end
+      SlashCmdList.MARKETWALL("")
+      _G.print = realPrint
+      assert.is_true(#printed > 0)
+      ClickMinimapButton()
+      assert.equal(1, searched)
+    end)
+
+    it("leaves /mw's other commands alone", function()
+      local scanned
+      ns.StartWatchScan = function() scanned = true end
+      SlashCmdList.MARKETWALL("scan")
+      assert.is_true(scanned)
+      assert.is_true(GameVisible())
+    end)
+
+    it("does nothing away from the auction house", function()
+      fire("AUCTION_HOUSE_CLOSED")
+      assert.is_false(ns.Window.SwitchBack())
+      ClickMinimapButton()
+      assert.equal(1, searched)
     end)
   end)
 
