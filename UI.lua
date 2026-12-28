@@ -613,10 +613,10 @@ local function CreateList(parent, rows)
     end)
     row:SetScript("OnEnter", function(self)
       if self.entry and self.entry.id and GameTooltip and GameTooltip.SetItemByID then
-        GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT")
-        ns.SetTooltipItem(GameTooltip, self.entry.id)
-        if self.entry.itemTip then GameTooltip:AddLine(self.entry.itemTip, 1, 0.69, 0.34, true) end
-        GameTooltip:Show()
+        local itemTip = self.entry.itemTip
+        ns.ItemTip.Show(self, self.entry.id, list, itemTip and function(tooltip)
+          tooltip:AddLine(itemTip, 1, 0.69, 0.34, true)
+        end)
       elseif self.entry and self.entry.tip then
         ShowTip(self, self.entry.tip)
       end

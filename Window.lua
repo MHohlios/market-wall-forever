@@ -380,6 +380,7 @@ function Win.Build()
   local pos = MarketWallDB.windowPos
   if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else f:SetPoint("CENTER") end
   f:SetToplevel(true)
+  f.itemTipHost = true   -- MarketWall's item tooltips dock beside it (ItemTip.lua)
   f:SetClampedToScreen(true)
   f:SetMovable(true)
   f:EnableMouse(true)

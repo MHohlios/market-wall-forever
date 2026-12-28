@@ -268,6 +268,7 @@ local function Build(window, page)
   panel:SetPoint("TOPLEFT", window, "TOPRIGHT", offset, 0)
   panel:SetPoint("BOTTOMLEFT", window, "BOTTOMRIGHT", offset, 0)
   panel:EnableMouse(true)
+  panel.itemTipHost = true   -- MarketWall's item tooltips dock beside it, not the profession window
   local border = Fill(panel, BORDER, 0)
   border:SetAllPoints()
   local background = Fill(panel, BACKGROUND, 1)

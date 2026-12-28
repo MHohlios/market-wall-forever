@@ -125,6 +125,24 @@ describe("a full scan with random-suffix gear", function()
     assert.equal("Cutthroat's Cloak of the Monkey", r.names[MONKEY])
   end)
 
+  it("shows each suffix's tooltip from the link seen for it, with the suffix's stats", function()
+    Scan()
+    local tooltip = { SetHyperlink = function(self, link) self.link = link end }
+    ns.SetTooltipItem(tooltip, MONKEY)
+    assert.equal(MONKEY_LINK, tooltip.link)
+  end)
+
+  it("shows a suffix's tooltip from a scanned link without the suffix, matched by name", function()
+    local bearAuction = "|cff1eff00|Hitem:15011::::::::60::::1:1234:::::|h[Cutthroat's Cloak of the Bear]|h|r"
+    auctions = { { "Cutthroat's Cloak of the Bear", bearAuction, 1, 5000, CLOAK } }
+    Scan()
+    local key = "15011:14301"   -- as the auction house's item key names it on the Buy page
+    ns.R().names[key] = "Cutthroat's Cloak of the Bear"
+    local tooltip = { SetHyperlink = function(self, link) self.link = link end }
+    ns.SetTooltipItem(tooltip, key)
+    assert.equal(bearAuction, tooltip.link)
+  end)
+
   it("keys an item without a suffix by its plain item ID, as before", function()
     Scan()
     assert.equal(100, ns.LatestWall(2589))
@@ -217,6 +235,21 @@ describe("a live search for one suffix", function()
     assert.same({ { p = 5000, q = 1 } }, ns.ladders[BEAR].ladder)
   end)
 
+  it("shows the suffix's tooltip from a result row's link, which carries its stats", function()
+    local bearRow = "|cff1eff00|Hitem:15011::::::::60::::1:1234:::::|h[Cutthroat's Cloak of the Bear]|h|r"
+    rows = { { auctionID = 1, buyoutAmount = 5000, quantity = 1, itemLink = bearRow, itemKey = { itemID = CLOAK, itemSuffix = -12 } } }
+    local tooltip = {
+      SetItemKey = function(self) self.shown = "item key" end,
+      SetHyperlink = function(self, link) self.shown = link end,
+    }
+    ns.SetTooltipItem(tooltip, BEAR)
+    assert.equal("item key", tooltip.shown)   -- not seen yet: the auction house's group tooltip
+    ns.SearchNow(BEAR)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK, itemSuffix = -12 })
+    ns.SetTooltipItem(tooltip, BEAR)
+    assert.equal(bearRow, tooltip.shown)
+  end)
+
   it("reads a bare item ID's rows by their links, as full scans and bags key suffix gear", function()
     local plainCloak = "|cff1eff00|Hitem:15011::::::::60:::::::::|h[Cutthroat's Cloak of the Bear]|h|r"
     rows = {
@@ -226,6 +259,16 @@ describe("a live search for one suffix", function()
     ns.SearchNow(CLOAK)
     fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK })
     assert.same({ { p = 900, q = 1 }, { p = 5000, q = 1 } }, ns.ladders[CLOAK].ladder)
+  end)
+
+  it("keeps a suffix's link from a search for its base item, by the row's item key", function()
+    local plainCloak = "|cff1eff00|Hitem:15011::::::::60:::::::::|h[Cutthroat's Cloak of the Bear]|h|r"
+    rows = { { auctionID = 1, buyoutAmount = 5000, quantity = 1, itemLink = plainCloak, itemKey = { itemID = CLOAK, itemSuffix = 14301 } } }
+    ns.SearchNow(CLOAK)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK })
+    local tooltip = { SetHyperlink = function(self, link) self.link = link end }
+    ns.SetTooltipItem(tooltip, "15011:14301")
+    assert.equal(plainCloak, tooltip.link)
   end)
 
   it("records only suffix-free rows for a plain item ID", function()

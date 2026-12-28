@@ -439,12 +439,31 @@ function ns.SearchKey(key)
   return C_AuctionHouse.MakeItemKey(ns.BaseID(key), nil, SuffixOf(key))
 end
 
--- Shows an item's tooltip. A suffix key's tooltip comes from its auction house item key, as the
--- auction house shows it, with the suffix's stats: an item string with the suffix in it gives
--- the base item, as it does for ns.Name. The item string is what a closed auction house gets.
+-- The item link last seen this session for each suffix key, from a full scan or a search: a real
+-- auction's link, the one tooltip source that shows the suffix's stats. A full scan's link
+-- doesn't carry the suffix where ns.PriceKey reads it, so gear keyed by its bare item ID is kept
+-- by its auction's name, "Master's Bracers of Shadow Wrath", which is the suffix key's name.
+local suffixLinks, gearLinks = {}, {}
+
+-- Keeps link for key, or for name when key is a bare item ID and name is given
+function ns.NoteSuffixLink(key, link, name)
+  if not link then return end
+  if type(key) == "string" then
+    suffixLinks[key] = link
+  elseif name then
+    gearLinks[name] = link
+  end
+end
+
+-- Shows an item's tooltip. A suffix key's tooltip is a real auction's link when one was seen this
+-- session. Otherwise it comes from its auction house item key, which names the suffix but shows
+-- only the group's tooltip: an item string with the suffix in it gives the base item, as it does
+-- for ns.Name. The item string is what a closed auction house gets.
 function ns.SetTooltipItem(tooltip, key)
   if type(key) == "number" then
     tooltip:SetItemByID(key)
+  elseif suffixLinks[key] or gearLinks[ns.Name(key)] then
+    tooltip:SetHyperlink(suffixLinks[key] or gearLinks[ns.Name(key)])
   elseif ns.ahOpen and tooltip.SetItemKey then
     local itemKey = ns.SearchKey(key)
     tooltip:SetItemKey(itemKey.itemID, itemKey.itemLevel, itemKey.itemSuffix)

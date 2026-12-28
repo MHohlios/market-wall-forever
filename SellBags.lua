@@ -20,23 +20,22 @@ local GROUP_TITLES = {
 local SellBags = {}
 ns.SellBags = SellBags
 
--- The item tooltip, with MarketWall's lines, then one unit through each outlet
+-- The item tooltip, docked beside the window, with MarketWall's lines, then one unit through each outlet
 local function ShowItemTip(self)
   if not (self.item and GameTooltip and GameTooltip.SetItemByID) then return end
-  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-  ns.SetTooltipItem(GameTooltip, self.item.id)
-  if self.item.values then
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(P.OutletLine(self.item.values), 1, 1, 1, true)
-  end
-  GameTooltip:Show()
+  local values = self.item.values
+  ns.ItemTip.Show(self, self.item.id, self.tipTop, values and function(tooltip)
+    tooltip:AddLine(" ")
+    tooltip:AddLine(P.OutletLine(values), 1, 1, 1, true)
+  end)
 end
 
 -- An item icon with its units to sell, a lock when it has a keep rule, and a border in its
 -- quality colour. slot:SetItem(item, selected) with item = { id, sellable, rule = its keep rule
--- or nil, values = Outlet.Values }.
-function SellBags.ItemSlot(parent, size)
+-- or nil, values = Outlet.Values }. Its tooltip's top is level with tipTop's, or its own.
+function SellBags.ItemSlot(parent, size, tipTop)
   local slot = CreateFrame("Button", nil, parent)
+  slot.tipTop = tipTop or slot
   slot:SetSize(size, size)
   slot.icon = slot:CreateTexture(nil, "ARTWORK")
   slot.icon:SetAllPoints()
@@ -131,7 +130,7 @@ function SellBags.Grid(parent, width, onPick, onMenu)
   local function Slot(i)
     local slot = slots[i]
     if slot then return slot end
-    slot = SellBags.ItemSlot(content, ICON)
+    slot = SellBags.ItemSlot(content, ICON, scroll)
     slot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     slot:SetScript("OnClick", function(self, button)
       if button == "RightButton" then onMenu(self.item) else onPick(self.item.id) end
