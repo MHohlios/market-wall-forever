@@ -125,6 +125,13 @@ describe("a full scan with random-suffix gear", function()
     assert.equal("Cutthroat's Cloak of the Monkey", r.names[MONKEY])
   end)
 
+  it("shows each suffix's tooltip from the link seen for it, with the suffix's stats", function()
+    Scan()
+    local tooltip = { SetHyperlink = function(self, link) self.link = link end }
+    ns.SetTooltipItem(tooltip, MONKEY)
+    assert.equal(MONKEY_LINK, tooltip.link)
+  end)
+
   it("keys an item without a suffix by its plain item ID, as before", function()
     Scan()
     assert.equal(100, ns.LatestWall(2589))
@@ -215,6 +222,21 @@ describe("a live search for one suffix", function()
     ns.SearchNow(BEAR)
     fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK, itemSuffix = -12 })
     assert.same({ { p = 5000, q = 1 } }, ns.ladders[BEAR].ladder)
+  end)
+
+  it("shows the suffix's tooltip from a result row's link, which carries its stats", function()
+    local bearRow = "|cff1eff00|Hitem:15011::::::::60::::1:1234:::::|h[Cutthroat's Cloak of the Bear]|h|r"
+    rows = { { auctionID = 1, buyoutAmount = 5000, quantity = 1, itemLink = bearRow, itemKey = { itemID = CLOAK, itemSuffix = -12 } } }
+    local tooltip = {
+      SetItemKey = function(self) self.shown = "item key" end,
+      SetHyperlink = function(self, link) self.shown = link end,
+    }
+    ns.SetTooltipItem(tooltip, BEAR)
+    assert.equal("item key", tooltip.shown)   -- not seen yet: the auction house's group tooltip
+    ns.SearchNow(BEAR)
+    fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = CLOAK, itemSuffix = -12 })
+    ns.SetTooltipItem(tooltip, BEAR)
+    assert.equal(bearRow, tooltip.shown)
   end)
 
   it("reads a bare item ID's rows by their links, as full scans and bags key suffix gear", function()

@@ -40,9 +40,10 @@ describe("a list", function()
       SetOwner = function() tip = {} end,
       SetText = function(_, text) tip.title = text end,
       AddLine = function(_, text) tip[#tip + 1] = text end,
-      SetItemByID = function(_, id) tip.item = id end,
+      SetItemByID = function() end,
       Show = function() end,
     }
+    ns.ItemTip.Show = function(_, id) tip = { item = id } end   -- docking is item_tip_spec's
     list = ns.widgets.CreateList(NewFrame(), 3)
     list:SetColumns(MONEY)
   end)

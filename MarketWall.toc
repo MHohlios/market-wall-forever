@@ -9,6 +9,7 @@
 ## X-Curse-Project-ID: 1815744
 
 Core.lua
+ItemTip.lua
 Probe.lua
 Wall.lua
 Bait.lua

@@ -271,7 +271,9 @@ end
 local function RedrawOnShift(_, _, key)
   if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
   for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
-    if tooltip:IsShown() and tooltip.RefreshData and tooltip:GetItem() then tooltip:RefreshData() end
+    if tooltip:IsShown() and tooltip:GetItem() and not ns.ItemTip.Redraw(tooltip) and tooltip.RefreshData then
+      tooltip:RefreshData()
+    end
   end
 end
 

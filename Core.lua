@@ -439,12 +439,23 @@ function ns.SearchKey(key)
   return C_AuctionHouse.MakeItemKey(ns.BaseID(key), nil, SuffixOf(key))
 end
 
--- Shows an item's tooltip. A suffix key's tooltip comes from its auction house item key, as the
--- auction house shows it, with the suffix's stats: an item string with the suffix in it gives
--- the base item, as it does for ns.Name. The item string is what a closed auction house gets.
+-- The item link last seen this session for each suffix key, from a full scan or a search: a real
+-- auction's link, the one tooltip source that shows the suffix's stats
+local suffixLinks = {}
+
+function ns.NoteSuffixLink(key, link)
+  if type(key) == "string" and link then suffixLinks[key] = link end
+end
+
+-- Shows an item's tooltip. A suffix key's tooltip is a real auction's link when one was seen this
+-- session. Otherwise it comes from its auction house item key, which names the suffix but shows
+-- only the group's tooltip: an item string with the suffix in it gives the base item, as it does
+-- for ns.Name. The item string is what a closed auction house gets.
 function ns.SetTooltipItem(tooltip, key)
   if type(key) == "number" then
     tooltip:SetItemByID(key)
+  elseif suffixLinks[key] then
+    tooltip:SetHyperlink(suffixLinks[key])
   elseif ns.ahOpen and tooltip.SetItemKey then
     local itemKey = ns.SearchKey(key)
     tooltip:SetItemKey(itemKey.itemID, itemKey.itemLevel, itemKey.itemSuffix)
