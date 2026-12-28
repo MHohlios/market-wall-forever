@@ -118,7 +118,7 @@ local function ReadItems(key, priceKey)
   for i = 1, n do
     local info = C_AuctionHouse.GetItemSearchResultInfo(key, i)
     local rowKey = info and RowKey(info, key, priceKey)
-    ns.NoteSuffixLink(rowKey, info and info.itemLink)
+    if info then ns.NoteSuffixLink(info.itemKey and ns.ItemKeyPriceKey(info.itemKey) or rowKey, info.itemLink) end
     if rowKey == priceKey and info.buyoutAmount and info.buyoutAmount > 0 then
       local qty = math.max(info.quantity or 1, 1)
       map[info.buyoutAmount] = (map[info.buyoutAmount] or 0) + qty
@@ -546,7 +546,6 @@ local function ReadAuction(i, maps, names, gear)
   end
   -- the name already reads "... of the Bear"
   local key = ns.PriceKey(link) or itemID
-  ns.NoteSuffixLink(key, link)
   local unit = math.ceil(buyout / qty)
   local map = maps[key]
   if not map then
@@ -554,6 +553,7 @@ local function ReadAuction(i, maps, names, gear)
     maps[key] = map
     gear[key] = ns.IsGear(itemID) or nil
   end
+  ns.NoteSuffixLink(key, link, gear[key] and name)
   map[unit] = (map[unit] or 0) + qty
   if name and name ~= "" and not names[key] then names[key] = name end
   return true

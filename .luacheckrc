@@ -38,7 +38,7 @@ read_globals = {
   "GetTrainerServiceItemLink",
   "PanelTemplates_DeselectTab", "PanelTemplates_SelectTab", "PanelTemplates_TabResize", "GameFontNormalSmall",
   -- Frames and constants
-  "UIParent", "UISpecialFrames", "Minimap", "GameTooltip", "ItemRefTooltip", "TooltipComparisonManager", "GameTooltip_SuppressAutomaticCompareItem", "ITEM_QUALITY_COLORS", "NUM_BAG_SLOTS", "NUM_REAGENTBAG_SLOTS", "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "YES", "NO", "OKAY", "CANCEL",
+  "UIParent", "UISpecialFrames", "Minimap", "GameTooltip", "ItemRefTooltip", "TooltipComparisonManager", "GameTooltip_SuppressAutomaticCompareItem", "GameTooltip_ShowCompareItem", "ITEM_QUALITY_COLORS", "NUM_BAG_SLOTS", "NUM_REAGENTBAG_SLOTS", "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "YES", "NO", "OKAY", "CANCEL",
   -- The game's bags, which VendorMarks.lua marks while a merchant is open
   "ContainerFrame_Update", "ContainerFrameCombinedBags", "NUM_CONTAINER_FRAMES",
   "Baganator",              -- only to add the vendor mark to its bags, when it is installed

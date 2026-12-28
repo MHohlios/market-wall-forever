@@ -440,11 +440,19 @@ function ns.SearchKey(key)
 end
 
 -- The item link last seen this session for each suffix key, from a full scan or a search: a real
--- auction's link, the one tooltip source that shows the suffix's stats
-local suffixLinks = {}
+-- auction's link, the one tooltip source that shows the suffix's stats. A full scan's link
+-- doesn't carry the suffix where ns.PriceKey reads it, so gear keyed by its bare item ID is kept
+-- by its auction's name, "Master's Bracers of Shadow Wrath", which is the suffix key's name.
+local suffixLinks, gearLinks = {}, {}
 
-function ns.NoteSuffixLink(key, link)
-  if type(key) == "string" and link then suffixLinks[key] = link end
+-- Keeps link for key, or for name when key is a bare item ID and name is given
+function ns.NoteSuffixLink(key, link, name)
+  if not link then return end
+  if type(key) == "string" then
+    suffixLinks[key] = link
+  elseif name then
+    gearLinks[name] = link
+  end
 end
 
 -- Shows an item's tooltip. A suffix key's tooltip is a real auction's link when one was seen this
@@ -454,8 +462,8 @@ end
 function ns.SetTooltipItem(tooltip, key)
   if type(key) == "number" then
     tooltip:SetItemByID(key)
-  elseif suffixLinks[key] then
-    tooltip:SetHyperlink(suffixLinks[key])
+  elseif suffixLinks[key] or gearLinks[ns.Name(key)] then
+    tooltip:SetHyperlink(suffixLinks[key] or gearLinks[ns.Name(key)])
   elseif ns.ahOpen and tooltip.SetItemKey then
     local itemKey = ns.SearchKey(key)
     tooltip:SetItemKey(itemKey.itemID, itemKey.itemLevel, itemKey.itemSuffix)

@@ -26,7 +26,7 @@ local function Shopping(width)
 end
 
 describe("an item tooltip", function()
-  local ns, tooltip, manager, shift, window, list, row
+  local ns, tooltip, manager, shift, compareKey, window, list, row
 
   local function Lines()
     local text = {}
@@ -34,8 +34,17 @@ describe("an item tooltip", function()
     return text
   end
 
+  -- MarketWall's window from left to right, with its list and a row in it
+  local function Window(left, right)
+    window = Rect(left, right, 900)
+    window.itemTipHost = true
+    list = Rect(left + 120, right - 160, 820, window)
+    row = Rect(left + 120, right - 160, 700, list)
+  end
+
   before_each(function()
     manager = { AnchorShoppingTooltips = function() end }
+    function manager.Clear(_, tip) tip.compared = false end
     _G.TooltipComparisonManager = manager
     _G.hooksecurefunc = function(t, name, post)
       local original = t[name]
@@ -45,34 +54,39 @@ describe("an item tooltip", function()
     _G.UIParent = Rect(0, 1920, 1080)
     shift = false
     _G.IsShiftKeyDown = function() return shift end
+    compareKey = function() return shift end   -- the COMPAREITEMS modifier, Shift unless rebound
     _G.C_Item = { IsEquippableItem = function(id) return id == SWORD end }
+    -- the game compares and anchors the comparisons as the item is set
+    _G.GameTooltip_ShowCompareItem = function(tip)
+      tip.compared = true
+      manager.tooltip = tip
+      manager:AnchorShoppingTooltips(true, true)
+    end
     tooltip = { lines = {}, shoppingTooltips = { Shopping(200), Shopping(200) } }
     function tooltip.GetEffectiveScale() return 1 end
     function tooltip.ClearAllPoints(self) self.point = nil end
     function tooltip.SetPoint(self, ...) self.point = { ... } end
     function tooltip.SetOwner(self, owner)
-      self.owner, self.lines, self.suppressed = owner, {}, false
+      self.owner, self.lines, self.suppressed, self.compared = owner, {}, false, false
     end
     function tooltip.IsOwned(self, owner) return self.owner == owner end
-    function tooltip.SetItemByID(self, id) self.lines[1] = "item " .. id end
+    function tooltip.SetItemByID(self, id)
+      self.lines[1] = "item " .. id
+      if id == SWORD and compareKey() then GameTooltip_ShowCompareItem(self) end
+    end
     function tooltip.AddLine(self, text) self.lines[#self.lines + 1] = text end
     function tooltip.Show() end
     function tooltip.GetItem() return "an item" end
     function tooltip.IsShown() return true end
-    function tooltip.GetLeft(self) return self.point[4] - (self.point[1] == "TOPRIGHT" and 300 or 0) end
-    function tooltip.GetRight(self) return self.GetLeft(self) + 300 end
     _G.GameTooltip = tooltip
     _G.GameTooltip_SuppressAutomaticCompareItem = function(tip) tip.suppressed = true end
-    window = Rect(400, 1160, 900)
-    window.itemTipHost = true
-    list = Rect(520, 1000, 820, window)
-    row = Rect(520, 1000, 700, list)
+    Window(400, 1160)
   end)
 
   after_each(function()
     _G.TooltipComparisonManager, _G.hooksecurefunc, _G.UIParent, _G.IsShiftKeyDown = nil, nil, nil, nil
     _G.C_Item, _G.GameTooltip, _G.GameTooltip_SuppressAutomaticCompareItem = nil, nil, nil
-    _G.TooltipDataProcessor, _G.Enum = nil, nil
+    _G.GameTooltip_ShowCompareItem, _G.TooltipDataProcessor, _G.Enum = nil, nil, nil
   end)
 
   describe("docks", function()
@@ -82,11 +96,16 @@ describe("an item tooltip", function()
     end)
 
     it("left of the window when it would run off the screen on the right", function()
-      window = Rect(1300, 1700, 900)
-      window.itemTipHost = true
-      list = Rect(1400, 1700, 820, window)
-      ns.ItemTip.Show(Rect(1400, 1700, 700, list), CLOTH, list)
+      Window(1300, 1700)
+      ns.ItemTip.Show(row, CLOTH, list)
       assert.same({ "TOPRIGHT", UIParent, "BOTTOMLEFT", 1298, 820 }, tooltip.point)
+    end)
+
+    it("right of a wide window at the left edge, where the left has even less room", function()
+      _G.UIParent = Rect(0, 1280, 1080)
+      Window(0, 1000)
+      ns.ItemTip.Show(row, CLOTH, list)
+      assert.same({ "TOPLEFT", UIParent, "BOTTOMLEFT", 1002, 820 }, tooltip.point)
     end)
 
     it("beside MarketWall's panel when the panel shows in another window", function()
@@ -100,9 +119,26 @@ describe("an item tooltip", function()
   end)
 
   describe("comparisons", function()
-    it("are left to Shift, whatever alwaysCompareItems says", function()
+    it("show with Shift held", function()
+      shift = true
+      ns.ItemTip.Show(row, SWORD, list)
+      assert.is_true(tooltip.compared)
+    end)
+
+    it("stay hidden without Shift, whatever alwaysCompareItems says", function()
       ns.ItemTip.Show(row, SWORD, list)
       assert.is_true(tooltip.suppressed)
+      assert.is_false(tooltip.compared)
+    end)
+
+    it("go by Shift when the game's compare modifier is bound to another key", function()
+      local alt = true
+      compareKey = function() return alt end
+      ns.ItemTip.Show(row, SWORD, list)
+      assert.is_false(tooltip.compared)
+      alt, shift = false, true
+      ns.ItemTip.Show(row, SWORD, list)
+      assert.is_true(tooltip.compared)
     end)
 
     it("are hinted at for equippable gear while Shift is up", function()
@@ -135,39 +171,36 @@ describe("an item tooltip", function()
       shift = true
       events.fire(events, "MODIFIER_STATE_CHANGED", "LSHIFT", 1)
       assert.same({ "item " .. SWORD, "Sells for 2g" }, Lines())
-      assert.is_true(tooltip.suppressed)
+      assert.is_true(tooltip.compared)
       shift = false
       events.fire(events, "MODIFIER_STATE_CHANGED", "LSHIFT", 0)
       assert.same({ "item " .. SWORD, "Sells for 2g", HINT }, Lines())
+      assert.is_false(tooltip.compared)
       _G.ItemRefTooltip = nil
     end)
 
-    it("go on the docked tooltip's outer side, away from the window", function()
+    it("go on the docked tooltip's outer side, away from the window, on its first showing", function()
+      shift = true
       ns.ItemTip.Show(row, SWORD, list)
-      manager.tooltip = tooltip
-      manager:AnchorShoppingTooltips(true, true)
       local first, second = tooltip.shoppingTooltips[1], tooltip.shoppingTooltips[2]
       assert.same({ "TOPLEFT", tooltip, "TOPRIGHT" }, first.point)
       assert.same({ "TOPLEFT", first, "TOPRIGHT" }, second.point)
     end)
 
-    it("go left of a tooltip docked left", function()
-      window = Rect(1300, 1700, 900)
-      window.itemTipHost = true
-      list = Rect(1400, 1700, 820, window)
-      ns.ItemTip.Show(Rect(1400, 1700, 700, list), SWORD, list)
-      manager.tooltip = tooltip
-      manager:AnchorShoppingTooltips(true, false)
+    it("go on the outer side of the row hovered next with Shift held", function()
+      shift = true
+      ns.ItemTip.Show(row, SWORD, list)
+      Window(1300, 1700)
+      ns.ItemTip.Show(row, SWORD, list)
       assert.same({ "TOPRIGHT", tooltip, "TOPLEFT" }, tooltip.shoppingTooltips[1].point)
     end)
 
-    it("stay where the game put them when the outer side has no room", function()
-      _G.UIParent = Rect(0, 1720, 1080)   -- 258 right of the tooltip, two comparisons need 400
+    it("stay on the outer side when it has no room, rather than cover the window", function()
+      _G.UIParent = Rect(0, 1720, 1080)   -- 258 right of a 300 wide tooltip, two comparisons need 400
+      Window(160, 1160)
+      shift = true
       ns.ItemTip.Show(row, SWORD, list)
-      tooltip.shoppingTooltips[1].point = { "game's" }
-      manager.tooltip = tooltip
-      manager:AnchorShoppingTooltips(true, true)
-      assert.same({ "game's" }, tooltip.shoppingTooltips[1].point)
+      assert.same({ "TOPLEFT", tooltip, "TOPRIGHT" }, tooltip.shoppingTooltips[1].point)
     end)
 
     it("of tooltips MarketWall didn't open are left alone", function()
