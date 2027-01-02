@@ -122,6 +122,18 @@ function Win.ShowGame()
   Unpark()
 end
 
+-- Switches to the game's window with name in its search box, for the player's own Search and
+-- Buyout there. Its SearchBar:SetSearchText sets only the box's text. The bar hides on the Sell
+-- and Auctions tabs and clears as it shows again, so it is filled only while shown; answers
+-- whether it was.
+function Win.ShowGameSearch(name)
+  Win.ShowGame()
+  local bar = AuctionHouseFrame and AuctionHouseFrame.SearchBar
+  if not (bar and bar:IsShown()) then return false end
+  bar:SetSearchText(name)
+  return true
+end
+
 -- The title bar's strip left of the game window's close button is free: its title container
 -- spans the bar but draws only the centred title. The game puts the close button, title
 -- container and portrait at frame level 500 and up (PortraitFrameBaseTemplate and

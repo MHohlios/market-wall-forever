@@ -1,5 +1,5 @@
 -- MarketWall: buying. Every purchase is confirmed by a click, as the game requires.
-local _, ns = ...
+local ADDON, ns = ...
 local W = ns.Wall
 
 local pending
@@ -12,12 +12,19 @@ local PURCHASE_EVENTS = {
   "COMMODITY_PURCHASE_SUCCEEDED",
   "COMMODITY_PURCHASE_FAILED",
 }
--- a gear bid's answer, which the game's own buyout dialog waits for too
-local BID_EVENTS = { "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR" }
+-- a gear bid's answer, which the game's own buyout dialog waits for too, and the game refusing
+-- to send it
+local BID_EVENTS = { "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR", "ADDON_ACTION_BLOCKED" }
+-- seconds a gear bid waits for that answer before its purchase ends without it
+local BID_TIMEOUT = 10
 
 -- gear bids still unanswered when their purchase was ended, oldest first: { id, auction } each.
 -- A completion is still recorded, whenever it comes.
 local late = {}
+
+-- Set once the game blocks a MarketWall bid: gear then goes straight to the game's window for
+-- the rest of the session, so it blocks one bid a session, not one an item
+local bidsBlocked = false
 
 local function Unregister()
   for i = 1, #PURCHASE_EVENTS do buyer:UnregisterEvent(PURCHASE_EVENTS[i]) end
@@ -83,14 +90,15 @@ end
 function ns.CancelPurchase(note)
   local purchase = pending
   -- a gear bid already sent may still buy: it stays pending, so nothing else starts, and ends
-  -- once the game answers it. A second cancel, or the auction house closing, ends it now, and
-  -- the bid's completion is still recorded when it comes.
+  -- once the game answers it or the answer times out. A second cancel, or the auction house
+  -- closing, ends it now, and the bid's completion is still recorded when it comes.
   if purchase and purchase.kind == "item" and purchase.bidding and not purchase.cancelled and ns.ahOpen then
     purchase.cancelled = true
     dialog:Hide()
     return
   end
   if purchase and purchase.kind == "item" and purchase.bidding then
+    purchase.answerTimer:Cancel()
     late[#late + 1] = { id = purchase.id, auction = purchase.bidding }
   end
   local onEnd = pending and pending.onEnd
@@ -221,8 +229,8 @@ local BidOnNextAuction
 
 -- Gear buys one unit a Confirm click, since every bid needs its own click. One bid of an item
 -- row's price buys one of its units (Scan.lua's ReadItems), so the dialog bids on the cheapest
--- row under limit until its units are used up, then on the next. Each bid waits for the game's
--- answer, and only a completed one counts toward wanted. It ends when wanted are bought, none
+-- row under limit until its units are used up, then on the next. Each bid waits up to BID_TIMEOUT
+-- for the game's answer, and only a completed one counts toward wanted. It ends when wanted are bought, none
 -- is left under limit, the gold runs out or Cancel is clicked.
 local function ShowNextAuction()
   local purchase = pending
@@ -247,19 +255,63 @@ local function ShowNextAuction()
   d:Show()
 end
 
+-- Opens the game's own window with item id's name in its search box, where the game's Buyout
+-- buys it. Only the box's text is set, so the game's search, listing and Buyout run none of our code.
+local function BuyInGame(id, reason)
+  local name = ns.Name(ns.BaseID(id))
+  local find = ns.Window.ShowGameSearch(name) and string.format("with %s in its search box: press Search", name)
+    or string.format("on another tab: click its Buy tab, search for %s", name)
+  ns.Print(string.format("%s The game's window is open %s, pick the listing and press Buyout there,"
+    .. " then the MarketWall button to come back.", reason, find))
+end
+
+local function BlockedReason(id)
+  return string.format("The game blocked MarketWall's bid on %s.", ns.Name(id))
+end
+
+-- A bid the game blocked or never answered: its purchase ends, so Buy works again, and the game's
+-- window takes over
+local function HandOver(purchase, reason, stopped)
+  pending = nil
+  Unregister()
+  dialog:Hide()
+  EndAuctions(purchase, stopped)
+  BuyInGame(purchase.id, reason)
+end
+
+-- A bid the game never answered also joins the late ones, still recorded if it completes
+local function EndUnanswered(purchase)
+  late[#late + 1] = { id = purchase.id, auction = purchase.bidding }
+  HandOver(purchase, string.format("The game didn't answer the bid on %s within %d seconds; it is still recorded if it goes through.",
+    ns.Name(purchase.id), BID_TIMEOUT), "the game didn't answer a bid")
+end
+
 function BidOnNextAuction()
   local purchase = pending
   if not purchase or purchase.kind ~= "item" or purchase.bidding then return end
   purchase.bidding = purchase.auctions[1]
   dialog.confirm:Disable()
+  -- before the bid: the game may block it while PlaceBid runs
+  purchase.answerTimer = C_Timer.NewTimer(BID_TIMEOUT, function() EndUnanswered(purchase) end)
   C_AuctionHouse.PlaceBid(purchase.bidding.id, purchase.bidding.price)
 end
 
--- auctionID: the completed purchase's, which must be the bid's
-function OnBidAnswer(event, auctionID)
+-- arg: the completed purchase's auction ID, which must be the bid's, or for ADDON_ACTION_BLOCKED
+-- the addon whose call the game blocked
+function OnBidAnswer(event, arg)
   local purchase, auction = pending, pending.bidding
-  if not auction or (event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and auctionID ~= auction.id) then return end
+  if not auction then return end
+  if event == "ADDON_ACTION_BLOCKED" then
+    if arg == ADDON then
+      bidsBlocked = true
+      purchase.answerTimer:Cancel()
+      HandOver(purchase, BlockedReason(purchase.id), "the game blocked a bid")
+    end
+    return
+  end
+  if event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and arg ~= auction.id then return end
   purchase.bidding = nil
+  purchase.answerTimer:Cancel()
   if event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
     ns.AddPosition(purchase.id, 1, auction.price)
     purchase.bought, purchase.spent = purchase.bought + 1, purchase.spent + auction.price
@@ -280,7 +332,8 @@ function ns.BuyUnder(id, limit, maxUnits)
   if blocked then ns.Print(blocked) return end
   if pending then ns.Print("A purchase is already waiting for confirmation.") return end
   local held = ns.ladders[id]
-  if not held or held.kind == "scan" or time() - held.t > 120 then
+  -- "unknown": the game hadn't said whether it sells by quantity; a new search asks again
+  if not held or held.kind == "scan" or held.kind == "unknown" or time() - held.t > 120 then
     ns.Print("Listings are out of date. Rescanning, then press Buy again.")
     if not ns.scanState.running then ns.StartWatchScan({ id }) end
     return
@@ -307,6 +360,7 @@ function ns.BuyUnder(id, limit, maxUnits)
       ns.Print("Not enough gold: that costs " .. ns.Money(auction.price) .. ".")
       return
     end
+    if bidsBlocked then BuyInGame(id, BlockedReason(id)) return end
     local under = 0
     for i = 1, #auctions do
       if auctions[i].price < limit then under = under + auctions[i].qty end

@@ -60,7 +60,7 @@ describe("the Shopping tab", function()
     started, have = {}, {}
     _G.GetMoney = function() return 10 ^ 9 end
     _G.GetTime = function() return 0 end
-    _G.C_Timer = { After = function() end }
+    _G.C_Timer = { After = function() end, NewTimer = function() return { Cancel = function() end } end }
     _G.C_Item = { GetItemCount = function(id) return have[id] or 0 end }
     _G.C_AuctionHouse = {
       MakeItemKey = function(id) return { itemID = id } end,

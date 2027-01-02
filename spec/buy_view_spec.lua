@@ -150,7 +150,8 @@ describe("the Buy tab", function()
   end)
 
   describe("Buy N of gear, one unit a Confirm click", function()
-    local frames, bids, rescans, money, confirm, dialogText
+    local frames, bids, rescans, money, confirm, dialogText, timers
+    local handedOver   -- { shown, searched }: the game's window, once a bid is handed over to it
 
     -- rows: { price, qty } per item search row, cheapest first, auction IDs 1, 2, ...
     local function Gear(rows)
@@ -188,11 +189,27 @@ describe("the Buy tab", function()
       fire("ADDON_LOADED", addon.ADDON)
       ns.Print = function(text) printed[#printed + 1] = text end
       ns.ahOpen = true
-      bids, rescans, money, confirm, dialogText = {}, 0, 10 ^ 9, nil, nil
+      bids, rescans, money, confirm, dialogText, timers = {}, 0, 10 ^ 9, nil, nil, {}
       _G.GetMoney = function() return money end
-      _G.C_Timer = { After = function() rescans = rescans + 1 end }
+      _G.C_Timer = {
+        After = function() rescans = rescans + 1 end,
+        -- timers[i]: { seconds, fire, cancelled }
+        NewTimer = function(seconds, fn)
+          local timer = { seconds, fn }
+          timers[#timers + 1] = timer
+          return { Cancel = function() timer[3] = true end }
+        end,
+      }
       _G.C_AuctionHouse = { PlaceBid = function(id, amount) bids[#bids + 1] = { id, amount } end }
+      handedOver = nil
+      ns.Window.ShowGame = function() handedOver = { shown = true } end   -- the switch has its own specs
+      _G.AuctionHouseFrame = { SearchBar = {
+        shown = true,   -- false on the game's Sell and Auctions tabs
+        IsShown = function(self) return self.shown end,
+        SetSearchText = function(_, text) handedOver.searched = text end,
+      } }
     end)
+    after_each(function() _G.AuctionHouseFrame = nil end)
 
     it("bids on the cheapest row each click, shows progress, and stops at N", function()
       Gear({ { 100, 1 }, { 110, 1 }, { 120, 1 }, { 130, 1 } })
@@ -373,6 +390,138 @@ describe("the Buy tab", function()
       assert.is_true(confirm.enabled)
       confirm.scripts.OnClick()
       assert.same({ { 8, 5 } }, confirmed)
+    end)
+
+    describe("a bid the game never answers", function()
+      -- the last bid's answer timer runs out
+      local function TimeOut()
+        local timer = timers[#timers]
+        assert.equal(10, timer[1])
+        timer[2]()
+      end
+
+      it("ends its purchase after 10 seconds, so Confirm and Buy work again, and opens the game's window", function()
+        Gear({ { 100, 1 }, { 110, 1 } })
+        Buy(200, 2)
+        Bought()
+        confirm.scripts.OnClick()
+        TimeOut()
+        assert.is_false(ns.HasPendingPurchase())
+        assert.is_true(confirm.enabled)
+        assert.matches("^Bought 1 x .* for 1s%. Stopped: the game didn't answer a bid%.$", addon.Plain(printed[#printed - 1]))
+        assert.matches("^The game didn't answer the bid on .* within 10 seconds; .* press Buyout there, then the MarketWall button", Last())
+        assert.same({ shown = true, searched = ns.Name(7) }, handedOver)
+        Gear({ { 120, 1 } })
+        ns.ladders[7].auctions[1].id = 3
+        Buy(200, 1)
+        assert.is_true(ns.HasPendingPurchase())
+        confirm.scripts.OnClick()
+        assert.same({ 3, 120 }, bids[#bids])
+      end)
+
+      it("still records the bid if it completes later", function()
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        TimeOut()
+        fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 1)
+        assert.same({ qty = 1, cost = 100 }, ns.R().pos[7])
+        assert.matches("^Bought 1 more x .* a bid sent before the purchase ended%.$", Last())
+      end)
+
+      it("ends a cancelled purchase still waiting on it", function()
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        ns.CancelPurchase()
+        assert.is_true(ns.HasPendingPurchase())
+        TimeOut()
+        assert.is_false(ns.HasPendingPurchase())
+      end)
+
+      it("is not timed out once answered, or once the auction house closes", function()
+        Gear({ { 100, 1 }, { 110, 1 } })
+        Buy(200, 2)
+        Bought()
+        assert.is_true(timers[1][3])
+        confirm.scripts.OnClick()
+        fire("AUCTION_HOUSE_CLOSED")
+        assert.is_true(timers[2][3])
+      end)
+    end)
+
+    describe("a bid the game blocks", function()
+      -- the game refuses PlaceBid while it runs, as BugGrabber caught on WoW Forever
+      before_each(function()
+        _G.C_AuctionHouse.PlaceBid = function(id, amount)
+          bids[#bids + 1] = { id, amount }
+          fire("ADDON_ACTION_BLOCKED", addon.ADDON, "UNKNOWN()")
+        end
+      end)
+
+      it("ends its purchase and opens the game's window searched for the item", function()
+        Gear({ { 100, 1 }, { 110, 1 } })
+        Buy(200, 2)
+        confirm.scripts.OnClick()
+        assert.is_false(ns.HasPendingPurchase())
+        assert.is_true(confirm.enabled)
+        assert.is_true(timers[1][3])   -- no timeout to follow
+        assert.same({ shown = true, searched = ns.Name(7) }, handedOver)
+        assert.matches("^The game blocked MarketWall's bid on .* press Buyout there, then the MarketWall button to come back%.$", Last())
+        fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 1)   -- never sent: nothing to record
+        assert.is_nil(ns.R().pos[7])
+      end)
+
+      it("sends the next gear Buy straight to the game's window, with no bid", function()
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        handedOver = nil
+        local line = Last()
+        Gear({ { 110, 1 } })
+        Buy(200, 1)
+        assert.equal(1, #bids)
+        assert.is_false(ns.HasPendingPurchase())
+        assert.same({ shown = true, searched = ns.Name(7) }, handedOver)
+        assert.equal(line, Last())
+      end)
+
+      it("says to open the Buy tab and search when the game's window was left on another tab", function()
+        _G.AuctionHouseFrame.SearchBar.shown = false
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        assert.same({ shown = true }, handedOver)
+        assert.matches("on another tab: click its Buy tab, search for .*, pick the listing and press Buyout there", Last())
+      end)
+
+      it("ignores another addon's block", function()
+        _G.C_AuctionHouse.PlaceBid = function(id, amount) bids[#bids + 1] = { id, amount } end
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        fire("ADDON_ACTION_BLOCKED", "SomeOtherAddon", "UNKNOWN()")
+        assert.is_true(ns.HasPendingPurchase())
+        assert.is_nil(handedOver)
+      end)
+
+      it("leaves a commodity purchase as it was", function()
+        local started, confirmed = {}, {}
+        _G.C_AuctionHouse.StartCommoditiesPurchase = function(id, qty) started[#started + 1] = { id, qty } end
+        _G.C_AuctionHouse.ConfirmCommoditiesPurchase = function(id, qty) confirmed[#confirmed + 1] = { id, qty } end
+        ns.ladders[8] = { ladder = Ladder({ { 40, 10 } }), total = 10, t = os.time(), kind = "commodity" }
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()   -- blocked: handed over
+        V.Buy(8, 40, 5)
+        fire("ADDON_ACTION_BLOCKED", addon.ADDON, "UNKNOWN()")
+        fire("COMMODITY_PRICE_UPDATED", 40, 200)
+        confirm.scripts.OnClick()
+        fire("COMMODITY_PURCHASE_SUCCEEDED")
+        assert.same({ { 8, 5 } }, started)
+        assert.same({ { 8, 5 } }, confirmed)
+        assert.same({ qty = 5, cost = 200 }, ns.R().pos[8])
+      end)
     end)
 
     it("prints nothing and rescans nothing when cancelled before a bid", function()

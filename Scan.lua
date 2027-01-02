@@ -22,6 +22,7 @@ local function FinishWatchScan(aborted)
   scanner:SetScript("OnUpdate", nil)
   scanner:UnregisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED")
   scanner:UnregisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
+  scanner:UnregisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
   state.active = nil
   state.queue = {}
   state.running = false
@@ -126,6 +127,22 @@ local function ReadItems(key, priceKey)
   end
   table.sort(auctions, function(x, y) return x.price < y.price end)
   return map, auctions
+end
+
+-- Records an item search's rows (a.map, a.auctions) as the kind its item key says. The game
+-- sells what its key calls a commodity by quantity in one purchase, as its own buy frame does,
+-- whichever search event answered. A key whose info never came is "unknown": its prices count,
+-- and Buy searches again before buying.
+local function CompleteItems(a)
+  scanner:UnregisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
+  local info = C_AuctionHouse.GetItemKeyInfo(a.key)
+  if not info then
+    CompleteItem(a.map, "unknown")
+  elseif info.isCommodity then
+    CompleteItem(a.map, "commodity")
+  else
+    CompleteItem(a.map, "item", a.auctions)
+  end
 end
 
 local function Retry()
@@ -290,6 +307,12 @@ scanner:SetScript("OnEvent", function(_, event, arg1)
     return
   end
   local a = state.active
+  if event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
+    if a and a.phase == "keyInfo" and arg1 == a.key.itemID and C_AuctionHouse.GetItemKeyInfo(a.key) then
+      CompleteItems(a)
+    end
+    return
+  end
   if not a or a.phase ~= "wait" then return end
   if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
     if arg1 ~= a.id then return end
@@ -320,14 +343,14 @@ scanner:SetScript("OnEvent", function(_, event, arg1)
       a.deadline = GetTime() + SEARCH_TIMEOUT
       C_AuctionHouse.RequestMoreItemSearchResults(arg1)
     else
-      local map, auctions = ReadItems(arg1, a.id)
-      -- the game sells what its item key calls a commodity by quantity in one purchase, as its
-      -- own buy frame does, whichever search event answered
-      local info = C_AuctionHouse.GetItemKeyInfo(a.key)
-      if info and info.isCommodity then
-        CompleteItem(map, "commodity")
+      a.map, a.auctions = ReadItems(arg1, a.id)
+      if C_AuctionHouse.GetItemKeyInfo(a.key) then
+        CompleteItems(a)
       else
-        CompleteItem(map, "item", auctions)
+        -- the call above asked the game for the key's info: wait for it to say which kind
+        a.phase = "keyInfo"
+        a.deadline = GetTime() + SEARCH_TIMEOUT
+        scanner:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
       end
     end
   end
@@ -361,6 +384,8 @@ Step = function()
     a.deadline = now + SEARCH_TIMEOUT
   elseif a.phase == "wait" and now > a.deadline then
     Retry()
+  elseif a.phase == "keyInfo" and now > a.deadline then
+    CompleteItems(a)
   end
 end
 

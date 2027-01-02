@@ -319,6 +319,34 @@ describe("MarketWall's auction house window", function()
     end)
   end)
 
+  describe("handing a bid over", function()
+    local searched
+    before_each(function()
+      searched = nil
+      game.SearchBar = Showable()
+      game.SearchBar:Show()
+      function game.SearchBar.SetSearchText(_, text) searched = text end
+    end)
+
+    it("shows the game's window with the name in its search box, the auction house still open", function()
+      OpenAuctionHouse()
+      assert.is_true(ns.Window.ShowGameSearch("Wizard Oil"))
+      assert.is_true(GameVisible())
+      assert.is_false(Window():IsShown())
+      assert.equal(0, closes)
+      assert.equal("Wizard Oil", searched)
+    end)
+
+    -- the game hides its search bar on the Sell and Auctions tabs, and clears it as it shows again
+    it("leaves the search box alone when the game's window is on another tab", function()
+      game.SearchBar:Hide()
+      OpenAuctionHouse()
+      assert.is_false(ns.Window.ShowGameSearch("Wizard Oil"))
+      assert.is_true(GameVisible())
+      assert.is_nil(searched)
+    end)
+  end)
+
   describe("the parked game window", function()
     it("is placed again at its own scale when shown, as the game placed it while parked", function()
       local placed
