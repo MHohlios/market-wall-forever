@@ -203,7 +203,11 @@ describe("the Buy tab", function()
       _G.C_AuctionHouse = { PlaceBid = function(id, amount) bids[#bids + 1] = { id, amount } end }
       handedOver = nil
       ns.Window.ShowGame = function() handedOver = { shown = true } end   -- the switch has its own specs
-      _G.AuctionHouseFrame = { SearchBar = { SetSearchText = function(_, text) handedOver.searched = text end } }
+      _G.AuctionHouseFrame = { SearchBar = {
+        shown = true,   -- false on the game's Sell and Auctions tabs
+        IsShown = function(self) return self.shown end,
+        SetSearchText = function(_, text) handedOver.searched = text end,
+      } }
     end)
     after_each(function() _G.AuctionHouseFrame = nil end)
 
@@ -480,6 +484,15 @@ describe("the Buy tab", function()
         assert.is_false(ns.HasPendingPurchase())
         assert.same({ shown = true, searched = ns.Name(7) }, handedOver)
         assert.equal(line, Last())
+      end)
+
+      it("says to open the Buy tab and search when the game's window was left on another tab", function()
+        _G.AuctionHouseFrame.SearchBar.shown = false
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        assert.same({ shown = true }, handedOver)
+        assert.matches("on another tab: click its Buy tab, search for .*, pick the listing and press Buyout there", Last())
       end)
 
       it("ignores another addon's block", function()

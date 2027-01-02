@@ -259,9 +259,10 @@ end
 -- buys it. Only the box's text is set, so the game's search, listing and Buyout run none of our code.
 local function BuyInGame(id, reason)
   local name = ns.Name(ns.BaseID(id))
-  ns.Window.ShowGameSearch(name)
-  ns.Print(string.format("%s The game's window is open with %s in its search box: press Search, pick the listing"
-    .. " and press Buyout there, then the MarketWall button to come back.", reason, name))
+  local find = ns.Window.ShowGameSearch(name) and string.format("with %s in its search box: press Search", name)
+    or string.format("on another tab: click its Buy tab, search for %s", name)
+  ns.Print(string.format("%s The game's window is open %s, pick the listing and press Buyout there,"
+    .. " then the MarketWall button to come back.", reason, find))
 end
 
 local function BlockedReason(id)
