@@ -319,6 +319,19 @@ describe("MarketWall's auction house window", function()
     end)
   end)
 
+  describe("handing a bid over", function()
+    it("shows the game's window with the name in its search box, the auction house still open", function()
+      local searched
+      game.SearchBar = { SetSearchText = function(_, text) searched = text end }
+      OpenAuctionHouse()
+      ns.Window.ShowGameSearch("Wizard Oil")
+      assert.is_true(GameVisible())
+      assert.is_false(Window():IsShown())
+      assert.equal(0, closes)
+      assert.equal("Wizard Oil", searched)
+    end)
+  end)
+
   describe("the parked game window", function()
     it("is placed again at its own scale when shown, as the game placed it while parked", function()
       local placed

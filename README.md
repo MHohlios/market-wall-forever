@@ -379,9 +379,11 @@ one of your last three searches.
   quotes the price and you confirm, and a quote over Max each cancels. Gear, which the game
   sells one bid a click, keeps the confirm open: each Confirm buys one unit at the cheapest
   price left under Max each and shows how many are bought, until N are, none is left under
-  Max each, the gold runs out or you cancel. A bid the game doesn't answer within 10 seconds
-  ends the purchase, and is still recorded if it goes through later. Listings older than two
-  minutes are searched again first.
+  Max each, the gold runs out or you cancel. A bid the game blocks, or doesn't answer within
+  10 seconds, ends the purchase and opens the game's own window with the item's name in its
+  search box: press Search, pick the listing and Buyout there, then the MarketWall button to
+  come back. A bid that goes through later is still recorded. Listings older than two minutes
+  are searched again first.
 - **Watch** adds the item to your watchlist; **Add to Shopping** gives it a keep rule of what you
   have plus N, with Restock on. An item that already has a keep rule, Keep All or any other,
   keeps it unchanged.

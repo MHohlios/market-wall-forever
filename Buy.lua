@@ -1,5 +1,5 @@
 -- MarketWall: buying. Every purchase is confirmed by a click, as the game requires.
-local _, ns = ...
+local ADDON, ns = ...
 local W = ns.Wall
 
 local pending
@@ -12,8 +12,9 @@ local PURCHASE_EVENTS = {
   "COMMODITY_PURCHASE_SUCCEEDED",
   "COMMODITY_PURCHASE_FAILED",
 }
--- a gear bid's answer, which the game's own buyout dialog waits for too
-local BID_EVENTS = { "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR" }
+-- a gear bid's answer, which the game's own buyout dialog waits for too, and the game refusing
+-- to send it
+local BID_EVENTS = { "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR", "ADDON_ACTION_BLOCKED" }
 -- seconds a gear bid waits for that answer before its purchase ends without it
 local BID_TIMEOUT = 10
 
@@ -250,16 +251,25 @@ local function ShowNextAuction()
   d:Show()
 end
 
--- A bid the game never answered: its purchase ends, so Buy works again, and the bid joins the
--- late ones, still recorded if it completes
-local function EndUnanswered(purchase)
-  late[#late + 1] = { id = purchase.id, auction = purchase.bidding }
+-- A bid the game blocked or never answered: its purchase ends, so Buy works again, and the game's
+-- own window opens with the item's name in its search box, where the game's Buyout buys it.
+-- Only the box's text is set, so the game's search, listing and Buyout run none of our code.
+local function HandOver(purchase, reason, stopped)
   pending = nil
   Unregister()
   dialog:Hide()
-  ns.Print(string.format("The game didn't answer the bid on %s within %d seconds. It is still recorded if it goes through.",
-    ns.Name(purchase.id), BID_TIMEOUT))
-  EndAuctions(purchase, "the game didn't answer a bid")
+  EndAuctions(purchase, stopped)
+  local name = ns.Name(ns.BaseID(purchase.id))
+  ns.Window.ShowGameSearch(name)
+  ns.Print(string.format("%s The game's window is open with %s in its search box: press Search, pick the listing"
+    .. " and press Buyout there, then the MarketWall button to come back.", reason, name))
+end
+
+-- A bid the game never answered also joins the late ones, still recorded if it completes
+local function EndUnanswered(purchase)
+  late[#late + 1] = { id = purchase.id, auction = purchase.bidding }
+  HandOver(purchase, string.format("The game didn't answer the bid on %s within %d seconds; it is still recorded if it goes through.",
+    ns.Name(purchase.id), BID_TIMEOUT), "the game didn't answer a bid")
 end
 
 function BidOnNextAuction()
@@ -267,14 +277,24 @@ function BidOnNextAuction()
   if not purchase or purchase.kind ~= "item" or purchase.bidding then return end
   purchase.bidding = purchase.auctions[1]
   dialog.confirm:Disable()
-  C_AuctionHouse.PlaceBid(purchase.bidding.id, purchase.bidding.price)
+  -- before the bid: the game may block it while PlaceBid runs
   purchase.answerTimer = C_Timer.NewTimer(BID_TIMEOUT, function() EndUnanswered(purchase) end)
+  C_AuctionHouse.PlaceBid(purchase.bidding.id, purchase.bidding.price)
 end
 
--- auctionID: the completed purchase's, which must be the bid's
-function OnBidAnswer(event, auctionID)
+-- arg: the completed purchase's auction ID, which must be the bid's, or for ADDON_ACTION_BLOCKED
+-- the addon whose call the game blocked
+function OnBidAnswer(event, arg)
   local purchase, auction = pending, pending.bidding
-  if not auction or (event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and auctionID ~= auction.id) then return end
+  if not auction then return end
+  if event == "ADDON_ACTION_BLOCKED" then
+    if arg == ADDON then
+      purchase.answerTimer:Cancel()
+      HandOver(purchase, string.format("The game blocked MarketWall's bid on %s.", ns.Name(purchase.id)), "the game blocked a bid")
+    end
+    return
+  end
+  if event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and arg ~= auction.id then return end
   purchase.bidding = nil
   purchase.answerTimer:Cancel()
   if event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
