@@ -468,6 +468,20 @@ describe("the Buy tab", function()
         assert.is_nil(ns.R().pos[7])
       end)
 
+      it("sends the next gear Buy straight to the game's window, with no bid", function()
+        Gear({ { 100, 1 } })
+        Buy(200, 1)
+        confirm.scripts.OnClick()
+        handedOver = nil
+        local line = Last()
+        Gear({ { 110, 1 } })
+        Buy(200, 1)
+        assert.equal(1, #bids)
+        assert.is_false(ns.HasPendingPurchase())
+        assert.same({ shown = true, searched = ns.Name(7) }, handedOver)
+        assert.equal(line, Last())
+      end)
+
       it("ignores another addon's block", function()
         _G.C_AuctionHouse.PlaceBid = function(id, amount) bids[#bids + 1] = { id, amount } end
         Gear({ { 100, 1 } })

@@ -382,7 +382,8 @@ one of your last three searches.
   Max each, the gold runs out or you cancel. A bid the game blocks, or doesn't answer within
   10 seconds, ends the purchase and opens the game's own window with the item's name in its
   search box: press Search, pick the listing and Buyout there, then the MarketWall button to
-  come back. A bid that goes through later is still recorded. Listings older than two minutes
+  come back. After one blocked bid, gear goes straight there for the rest of the session. A
+  bid that goes through later is still recorded. Listings older than two minutes
   are searched again first.
 - **Watch** adds the item to your watchlist; **Add to Shopping** gives it a keep rule of what you
   have plus N, with Restock on. An item that already has a keep rule, Keep All or any other,

@@ -22,6 +22,10 @@ local BID_TIMEOUT = 10
 -- A completion is still recorded, whenever it comes.
 local late = {}
 
+-- Set once the game blocks a MarketWall bid: gear then goes straight to the game's window for
+-- the rest of the session, so it blocks one bid a session, not one an item
+local bidsBlocked = false
+
 local function Unregister()
   for i = 1, #PURCHASE_EVENTS do buyer:UnregisterEvent(PURCHASE_EVENTS[i]) end
   if #late > 0 then return end
@@ -251,18 +255,27 @@ local function ShowNextAuction()
   d:Show()
 end
 
+-- Opens the game's own window with item id's name in its search box, where the game's Buyout
+-- buys it. Only the box's text is set, so the game's search, listing and Buyout run none of our code.
+local function BuyInGame(id, reason)
+  local name = ns.Name(ns.BaseID(id))
+  ns.Window.ShowGameSearch(name)
+  ns.Print(string.format("%s The game's window is open with %s in its search box: press Search, pick the listing"
+    .. " and press Buyout there, then the MarketWall button to come back.", reason, name))
+end
+
+local function BlockedReason(id)
+  return string.format("The game blocked MarketWall's bid on %s.", ns.Name(id))
+end
+
 -- A bid the game blocked or never answered: its purchase ends, so Buy works again, and the game's
--- own window opens with the item's name in its search box, where the game's Buyout buys it.
--- Only the box's text is set, so the game's search, listing and Buyout run none of our code.
+-- window takes over
 local function HandOver(purchase, reason, stopped)
   pending = nil
   Unregister()
   dialog:Hide()
   EndAuctions(purchase, stopped)
-  local name = ns.Name(ns.BaseID(purchase.id))
-  ns.Window.ShowGameSearch(name)
-  ns.Print(string.format("%s The game's window is open with %s in its search box: press Search, pick the listing"
-    .. " and press Buyout there, then the MarketWall button to come back.", reason, name))
+  BuyInGame(purchase.id, reason)
 end
 
 -- A bid the game never answered also joins the late ones, still recorded if it completes
@@ -289,8 +302,9 @@ function OnBidAnswer(event, arg)
   if not auction then return end
   if event == "ADDON_ACTION_BLOCKED" then
     if arg == ADDON then
+      bidsBlocked = true
       purchase.answerTimer:Cancel()
-      HandOver(purchase, string.format("The game blocked MarketWall's bid on %s.", ns.Name(purchase.id)), "the game blocked a bid")
+      HandOver(purchase, BlockedReason(purchase.id), "the game blocked a bid")
     end
     return
   end
@@ -345,6 +359,7 @@ function ns.BuyUnder(id, limit, maxUnits)
       ns.Print("Not enough gold: that costs " .. ns.Money(auction.price) .. ".")
       return
     end
+    if bidsBlocked then BuyInGame(id, BlockedReason(id)) return end
     local under = 0
     for i = 1, #auctions do
       if auctions[i].price < limit then under = under + auctions[i].qty end
